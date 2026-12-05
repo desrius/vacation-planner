@@ -119,7 +119,7 @@ main {
 
 .input-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(150px, 1fr));
+    grid-template-columns: repeat(3, minmax(150px, 1fr));
     gap: 14px;
 }
 
@@ -327,6 +327,14 @@ button:focus-visible {
     color: var(--green);
     font-weight: 700;
     content: "+";
+}
+
+.year-note {
+    margin: -5px 0 16px;
+    padding-left: 15px;
+    border-left: 3px solid var(--school);
+    color: var(--muted);
+    font-size: .82rem;
 }
 
 .calendar {
