@@ -11,6 +11,8 @@
     --orange-soft: #f6ddce;
     --yellow: #f3c64c;
     --yellow-soft: #fff2b8;
+    --school: #34799a;
+    --school-soft: #e3f1f7;
     --red: #aa3f3f;
     font-family: ui-sans-serif, "Segoe UI", sans-serif;
 }
@@ -277,6 +279,10 @@ button:focus-visible {
     background: var(--yellow);
 }
 
+.swatch.school {
+    background: var(--school);
+}
+
 .month-picker-wrap {
     display: flex;
     align-items: center;
@@ -416,6 +422,20 @@ button:focus-visible {
 
 .day.holiday {
     background: var(--yellow-soft);
+}
+
+.day.school-vacation:not(.holiday):not(.weekend):not(.booked-vacation):not(.booked-overtime) {
+    background: var(--school-soft);
+}
+
+.day.school-vacation::after {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 3px;
+    background: var(--school);
+    content: "";
 }
 
 .day.booked-vacation {

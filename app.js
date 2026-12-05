@@ -29,6 +29,23 @@ const holidays = [
     { month: 11, day: 26, name: "2. Weihnachtstag", regions: ["nrw", "nds"] }
 ];
 
+const schoolVacations = [
+    { start: "2026-12-23", end: "2027-01-06", name: "Weihnachtsferien", region: "nrw" },
+    { start: "2027-03-22", end: "2027-04-03", name: "Osterferien", region: "nrw" },
+    { start: "2027-05-18", end: "2027-05-18", name: "Pfingstferien", region: "nrw" },
+    { start: "2027-07-19", end: "2027-08-31", name: "Sommerferien", region: "nrw" },
+    { start: "2027-10-23", end: "2027-11-06", name: "Herbstferien", region: "nrw" },
+    { start: "2027-12-24", end: "2028-01-08", name: "Weihnachtsferien", region: "nrw" },
+    { start: "2026-12-23", end: "2027-01-09", name: "Weihnachtsferien", region: "nds" },
+    { start: "2027-02-01", end: "2027-02-02", name: "Halbjahresferien", region: "nds" },
+    { start: "2027-03-22", end: "2027-04-03", name: "Osterferien", region: "nds" },
+    { start: "2027-05-07", end: "2027-05-07", name: "Tag nach Himmelfahrt", region: "nds" },
+    { start: "2027-05-18", end: "2027-05-18", name: "Pfingstferien", region: "nds" },
+    { start: "2027-07-08", end: "2027-08-18", name: "Sommerferien", region: "nds" },
+    { start: "2027-10-16", end: "2027-10-30", name: "Herbstferien", region: "nds" },
+    { start: "2027-12-23", end: "2028-01-08", name: "Weihnachtsferien", region: "nds" }
+];
+
 const elements = {
     calendar: document.querySelector("#calendar"),
     regionLabel: document.querySelector("#region-label"),
@@ -64,6 +81,20 @@ function visibleHoliday(month, day) {
     return {
         names: selected.map((holiday) => holiday.name),
         regions: [...new Set(selected.flatMap((holiday) => holiday.regions))]
+    };
+}
+
+function visibleSchoolVacation(month, day) {
+    const key = dateKey(month, day);
+    const selected = schoolVacations.filter((vacation) => {
+        const regionMatches = state.holidayRegion === "both" || vacation.region === state.holidayRegion;
+        return regionMatches && vacation.start <= key && vacation.end >= key;
+    });
+    if (!selected.length) return null;
+
+    return {
+        names: [...new Set(selected.map((vacation) => vacation.name))],
+        regions: [...new Set(selected.map((vacation) => vacation.region))]
     };
 }
 
@@ -198,6 +229,7 @@ function regionLabel(regions) {
 function renderDay(month, day) {
     const key = dateKey(month, day);
     const holiday = visibleHoliday(month, day);
+    const schoolVacation = visibleSchoolVacation(month, day);
     const weekend = isWeekend(month, day);
     const blocked = weekend || Boolean(holiday);
     const booking = blocked ? undefined : state.bookings[key];
@@ -207,6 +239,10 @@ function renderDay(month, day) {
     if (holiday) {
         classNames.push("holiday");
         statuses.push(...holiday.names);
+    }
+    if (schoolVacation) {
+        classNames.push("school-vacation");
+        statuses.push(...schoolVacation.names.map((name) => `${name} · ${regionLabel(schoolVacation.regions)}`));
     }
     if (booking === "vacation") {
         classNames.push("booked-vacation");
@@ -218,7 +254,8 @@ function renderDay(month, day) {
 
     const fullDate = new Date(YEAR, month, day).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
     const details = statuses.length ? `, ${statuses.join(", ")}` : "";
-    return `<button type="button" class="${classNames.join(" ")}" data-date="${key}" ${blocked ? "disabled" : ""} aria-label="${fullDate}${details}" title="${fullDate}${details}${holiday ? ` (${regionLabel(holiday.regions)})` : ""}">
+    const holidayRegionDetail = holiday ? ` (${regionLabel(holiday.regions)})` : "";
+    return `<button type="button" class="${classNames.join(" ")}" data-date="${key}" ${blocked ? "disabled" : ""} aria-label="${fullDate}${details}" title="${fullDate}${details}${holidayRegionDetail}">
     <span class="day-number">${day}</span>
     ${holiday ? '<span class="day-marker" aria-hidden="true"></span>' : ""}
     <span class="day-status">${statuses.join(" · ")}</span>
