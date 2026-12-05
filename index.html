@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="de">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f3ee">
+    <title>Urlaubsplaner 2027</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <header class="app-header">
+        <div>
+            <p id="region-label" class="eyebrow">Nordrhein-Westfalen · 2027</p>
+            <h1>Urlaubsplaner</h1>
+            <p class="header-subtitle">Dein Jahr auf einen Blick. Jeder freie Arbeitstag zählt.</p>
+        </div>
+        <div class="header-actions">
+            <span id="save-status" class="save-status" role="status"><span aria-hidden="true"></span>Lokal
+                gespeichert</span>
+            <button id="reset-button" class="button secondary" type="button">Zurücksetzen</button>
+        </div>
+    </header>
+
+    <main>
+        <section class="control-panel" aria-label="Urlaubskonten und Ansichten">
+            <div class="input-grid">
+                <label>
+                    <span>Urlaubstage verfügbar</span>
+                    <input id="vacation-total" type="number" min="0" max="366" step="0.5" value="30">
+                </label>
+                <label>
+                    <span>Überstunden-Guthaben</span>
+                    <span class="input-unit"><input id="overtime-total" type="number" min="0" max="10000" step="0.5"
+                            value="40"><span>Std.</span></span>
+                </label>
+                <label>
+                    <span>Arbeitszeit pro Tag</span>
+                    <span class="input-unit"><input id="daily-hours" type="number" min="0.5" max="24" step="0.5"
+                            value="8"><span>Std.</span></span>
+                </label>
+                <label>
+                    <span>Feiertagsgebiet</span>
+                    <select id="holiday-region">
+                        <option value="nrw">Nordrhein-Westfalen</option>
+                        <option value="nds">Niedersachsen</option>
+                        <option value="both">NRW und Niedersachsen</option>
+                    </select>
+                </label>
+            </div>
+
+            <div class="summary" aria-live="polite">
+                <div><span class="summary-label">Urlaub verbleibend</span><strong id="vacation-remaining">30
+                        Tage</strong><small id="vacation-used">0 Tage verplant</small></div>
+                <div><span class="summary-label">Überstunden verbleibend</span><strong id="overtime-remaining">40
+                        Std.</strong><small id="overtime-used">0 Std. / 0 Tage verplant</small></div>
+                <div><span class="summary-label">Insgesamt frei</span><strong id="total-free">0
+                        Arbeitstage</strong><small id="workdays-note">Wochenenden & Feiertage ausgenommen</small></div>
+            </div>
+
+            <div class="toolbar">
+                <div class="segmented-control" role="group" aria-label="Kalenderansicht">
+                    <button type="button" data-view="year-list" class="active">Ganzes Jahr</button>
+                    <button type="button" data-view="all-months">12 Monate</button>
+                    <button type="button" data-view="single-month">Monatsansicht</button>
+                </div>
+                <div class="segmented-control booking-mode" role="group" aria-label="Klick markiert als">
+                    <button type="button" data-mode="vacation" class="active"><span
+                            class="swatch vacation"></span>Urlaub</button>
+                    <button type="button" data-mode="overtime"><span class="swatch overtime"></span>Überstunden</button>
+                    <button type="button" data-mode="remove">Entfernen</button>
+                </div>
+                <div id="month-picker-wrap" class="month-picker-wrap" hidden>
+                    <button id="previous-month" class="icon-button" type="button"
+                        aria-label="Vorheriger Monat">←</button>
+                    <select id="month-picker" aria-label="Monat auswählen"></select>
+                    <button id="next-month" class="icon-button" type="button" aria-label="Nächster Monat">→</button>
+                </div>
+            </div>
+        </section>
+
+        <p class="hint">Wähle oben Urlaub, Überstunden oder Entfernen und klicke danach auf einen Arbeitstag.</p>
+        <section id="calendar" class="calendar" aria-label="Jahreskalender 2027"></section>
+    </main>
+
+    <footer>
+        <span>Speichert automatisch in diesem Browser.</span>
+        <span class="legend"><span><i class="swatch vacation"></i>Urlaub</span><span><i
+                    class="swatch overtime"></i>Überstunden</span><span><i
+                    class="swatch holiday"></i>Feiertag</span></span>
+    </footer>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="app.js"></script>
+</body>
+
+</html>
