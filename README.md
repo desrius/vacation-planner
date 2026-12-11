@@ -1,7 +1,7 @@
 # Urlaubsplaner
 
-Persönlicher Urlaubsplaner für 2027 bis 2030. Die Anwendung speichert Urlaubstage und
-Überstunden pro Benutzer und Kalenderjahr in Cloudflare D1.
+Persönlicher Urlaubsplaner für 2027 bis 2030. Die Anwendung speichert ganze und halbe Urlaubstage
+sowie Überstunden pro Benutzer und Kalenderjahr in Cloudflare D1.
 
 ## Stack
 

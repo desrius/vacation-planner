@@ -51,6 +51,12 @@ export const verification = sqliteTable("verification", {
 });
 
 export type BookingType = "vacation" | "overtime";
+export type BookingDuration = 0.5 | 1;
+export type Booking = {
+  type: BookingType;
+  duration: BookingDuration;
+};
+export type BookingValue = BookingType | Booking;
 
 export type VacationPlanState = {
   vacationTotal: number;
@@ -60,8 +66,9 @@ export type VacationPlanState = {
   schoolVacationRegion: "nrw" | "nds" | "both";
   view: "year-list" | "all-months" | "single-month";
   mode: BookingType | "remove";
+  bookingDuration: BookingDuration;
   month: number;
-  bookings: Record<string, BookingType>;
+  bookings: Record<string, BookingValue>;
 };
 
 export const vacationPlan = sqliteTable(

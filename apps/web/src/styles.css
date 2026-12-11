@@ -133,6 +133,7 @@ input:focus, select:focus, button:focus-visible { outline: 3px solid rgba(35, 10
 .day.school-vacation::after { position: absolute; top: 0; right: 0; left: 0; height: 3px; background: var(--school); content: ""; }
 .day.booked-vacation { background: var(--green-soft); box-shadow: inset 4px 0 0 var(--green); }
 .day.booked-overtime { background: var(--orange-soft); box-shadow: inset 4px 0 0 var(--orange); }
+.day.booked-half::before { position: absolute; inset: 0 0 0 50%; background: rgba(255, 255, 255, .55); content: ""; pointer-events: none; }
 .day:disabled { cursor: not-allowed; opacity: 1; }
 .day-number { display: block; font-size: .86rem; font-weight: 700; }
 .day-status { position: absolute; left: 5px; right: 4px; bottom: 5px; overflow: hidden; font-size: .58rem; line-height: 1.15; text-overflow: ellipsis; }

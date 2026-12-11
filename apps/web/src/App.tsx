@@ -4,6 +4,7 @@ import {
   dateKey,
   dayLabel,
   defaultPlan,
+  bookingDetails,
   formatNumber,
   hoursLabel,
   isBookable,
@@ -15,6 +16,7 @@ import {
   WEEKDAY_NAMES,
   YEARS,
   type CalendarView,
+  type BookingDuration,
   type PlanState,
   type Region
 } from "./calendar";
@@ -134,7 +136,15 @@ function Planner({ user }: PlannerProps) {
       })
       .then(({ plan: savedPlan }) => {
         if (cancelled) return;
-        setPlan(savedPlan ?? defaultPlan());
+        setPlan(
+          savedPlan
+            ? {
+                ...defaultPlan(),
+                ...savedPlan,
+                bookingDuration: savedPlan.bookingDuration === 0.5 ? 0.5 : 1
+              }
+            : defaultPlan()
+        );
         loadedYear.current = year;
         setSaveStatus("saved");
       })
@@ -175,8 +185,20 @@ function Planner({ user }: PlannerProps) {
       const date = parseKey(key);
       return date.getFullYear() === year && isBookable(year, date.getMonth(), date.getDate(), plan.holidayRegion);
     });
-    const vacationUsed = entries.filter(([, type]) => type === "vacation").length;
-    const overtimeDays = entries.filter(([, type]) => type === "overtime").length;
+    const vacationUsed = entries.reduce(
+      (total, [, value]) => {
+        const booking = bookingDetails(value);
+        return total + (booking?.type === "vacation" ? booking.duration : 0);
+      },
+      0
+    );
+    const overtimeDays = entries.reduce(
+      (total, [, value]) => {
+        const booking = bookingDetails(value);
+        return total + (booking?.type === "overtime" ? booking.duration : 0);
+      },
+      0
+    );
     const overtimeHours = overtimeDays * plan.dailyHours;
     return {
       vacationUsed,
@@ -196,15 +218,22 @@ function Planner({ user }: PlannerProps) {
     if (!isBookable(year, date.getMonth(), date.getDate(), plan.holidayRegion)) return;
     setPlan((current) => {
       const bookings = { ...current.bookings };
-      if (current.mode === "remove" || bookings[key] === current.mode) {
+      const existing = bookingDetails(bookings[key]);
+      if (
+        current.mode === "remove" ||
+        (existing?.type === current.mode && existing.duration === current.bookingDuration)
+      ) {
         delete bookings[key];
         showToast("Markierung entfernt");
       } else {
-        bookings[key] = current.mode;
+        bookings[key] = {
+          type: current.mode,
+          duration: current.bookingDuration
+        };
         showToast(
           current.mode === "vacation"
-            ? "Urlaub eingetragen"
-            : `Überstundenurlaub: ${hoursLabel(current.dailyHours)} verbucht`
+            ? `${dayLabel(current.bookingDuration)} Urlaub eingetragen`
+            : `Überstundenurlaub: ${hoursLabel(current.dailyHours * current.bookingDuration)} verbucht`
         );
       }
       return { ...current, bookings };
@@ -349,6 +378,15 @@ function Planner({ user }: PlannerProps) {
               ]}
               onChange={(value) => update("mode", value as PlanState["mode"])}
             />
+            <Segmented
+              label="Buchungsdauer"
+              value={String(plan.bookingDuration)}
+              options={[
+                ["1", "1 Tag"],
+                ["0.5", "0,5 Tag"]
+              ]}
+              onChange={(value) => update("bookingDuration", Number(value) as BookingDuration)}
+            />
             {plan.view === "single-month" && (
               <div className="month-picker-wrap">
                 <button className="icon-button" type="button" aria-label="Vorheriger Monat" onClick={() => update("month", (plan.month + 11) % 12)}>←</button>
@@ -361,7 +399,7 @@ function Planner({ user }: PlannerProps) {
           </div>
         </section>
 
-        <p className="hint">Wähle oben Urlaub, Überstunden oder Entfernen und klicke danach auf einen Arbeitstag.</p>
+        <p className="hint">Wähle Art und Dauer der Buchung und klicke danach auf einen Arbeitstag.</p>
         {year === 2030 && <p className="year-note">Für 2030 sind Schulferien bislang nur bis einschließlich Sommerferien veröffentlicht.</p>}
         <section className={`calendar ${plan.view}`} aria-label={`Jahreskalender ${year}`}>
           {(plan.view === "single-month" ? [plan.month] : MONTH_NAMES.map((_, index) => index)).map((month) => (
@@ -435,16 +473,16 @@ function Month({
   for (let day = 1; day <= totalDays; day += 1) {
     if (isBookable(year, month, day, plan.holidayRegion)) workdays += 1;
   }
-  const planned = Object.keys(plan.bookings).filter((key) => {
+  const planned = Object.entries(plan.bookings).filter(([key]) => {
     const date = parseKey(key);
     return date.getFullYear() === year && date.getMonth() === month;
-  }).length;
+  }).reduce((total, [, booking]) => total + (bookingDetails(booking)?.duration ?? 0), 0);
 
   return (
     <article className="month-card">
       <header className="month-header">
         <h2>{MONTH_NAMES[month]} {year}</h2>
-        <span>{planned} / {workdays} verplant</span>
+        <span>{dayLabel(planned)} / {dayLabel(workdays)} verplant</span>
       </header>
       <div className="calendar-body">
         <div className="weekdays">{WEEKDAY_NAMES.map((day) => <span key={day}>{day}</span>)}</div>
@@ -479,7 +517,7 @@ function Day({
   const weekday = new Date(year, month, day).getDay();
   const weekend = weekday === 0 || weekday === 6;
   const blocked = weekend || Boolean(holiday);
-  const booking = blocked ? undefined : plan.bookings[key];
+  const booking = blocked ? undefined : bookingDetails(plan.bookings[key]);
   const statuses: string[] = [];
   const classNames = ["day"];
 
@@ -492,12 +530,14 @@ function Day({
     classNames.push("school-vacation");
     statuses.push(...schoolVacation.names.map((name) => `${name} · ${shortRegionLabel(schoolVacation.regions)}`));
   }
-  if (booking === "vacation") {
+  if (booking?.type === "vacation") {
     classNames.push("booked-vacation");
-    statuses.push("Urlaub");
-  } else if (booking === "overtime") {
+    if (booking.duration === 0.5) classNames.push("booked-half");
+    statuses.push(booking.duration === 0.5 ? "Urlaub · 0,5 Tag" : "Urlaub");
+  } else if (booking?.type === "overtime") {
     classNames.push("booked-overtime");
-    statuses.push(`Überstunden · ${hoursLabel(plan.dailyHours)}`);
+    if (booking.duration === 0.5) classNames.push("booked-half");
+    statuses.push(`Überstunden · ${hoursLabel(plan.dailyHours * booking.duration)}`);
   }
 
   const fullDate = new Date(year, month, day).toLocaleDateString("de-DE", {

@@ -32,6 +32,7 @@ function validPlan(value: unknown, year: number): value is VacationPlanState {
   const regions = ["nrw", "nds", "both"];
   const views = ["year-list", "all-months", "single-month"];
   const modes = ["vacation", "overtime", "remove"];
+  const bookingDurationValid = plan.bookingDuration === 0.5 || plan.bookingDuration === 1;
 
   if (
     typeof plan.vacationTotal !== "number" ||
@@ -50,6 +51,7 @@ function validPlan(value: unknown, year: number): value is VacationPlanState {
     !regions.includes(String(plan.schoolVacationRegion)) ||
     !views.includes(String(plan.view)) ||
     !modes.includes(String(plan.mode)) ||
+    !bookingDurationValid ||
     !Number.isInteger(plan.month) ||
     Number(plan.month) < 0 ||
     Number(plan.month) > 11 ||
@@ -61,10 +63,22 @@ function validPlan(value: unknown, year: number): value is VacationPlanState {
   }
 
   return Object.entries(plan.bookings as Record<string, unknown>).every(
-    ([date, booking]) =>
-      date.startsWith(`${year}-`) &&
-      /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-      (booking === "vacation" || booking === "overtime")
+    ([date, booking]) => {
+      const validBooking =
+        booking === "vacation" ||
+        booking === "overtime" ||
+        (booking !== null &&
+          typeof booking === "object" &&
+          !Array.isArray(booking) &&
+          (Reflect.get(booking, "type") === "vacation" || Reflect.get(booking, "type") === "overtime") &&
+          (Reflect.get(booking, "duration") === 0.5 || Reflect.get(booking, "duration") === 1));
+
+      return (
+        date.startsWith(`${year}-`) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+        validBooking
+      );
+    }
   );
 }
 

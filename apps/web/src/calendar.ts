@@ -16,6 +16,12 @@ export const MONTH_NAMES = [
 export const WEEKDAY_NAMES = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
 export type BookingType = "vacation" | "overtime";
+export type BookingDuration = 0.5 | 1;
+export type Booking = {
+  type: BookingType;
+  duration: BookingDuration;
+};
+export type BookingValue = BookingType | Booking;
 export type Region = "nrw" | "nds" | "both";
 export type CalendarView = "year-list" | "all-months" | "single-month";
 
@@ -27,8 +33,9 @@ export type PlanState = {
   schoolVacationRegion: Region;
   view: CalendarView;
   mode: BookingType | "remove";
+  bookingDuration: BookingDuration;
   month: number;
-  bookings: Record<string, BookingType>;
+  bookings: Record<string, BookingValue>;
 };
 
 const schoolVacations = [
@@ -90,9 +97,15 @@ export function defaultPlan(): PlanState {
     schoolVacationRegion: "nrw",
     view: "year-list",
     mode: "vacation",
+    bookingDuration: 1,
     month: 0,
     bookings: {}
   };
+}
+
+export function bookingDetails(booking: BookingValue | undefined): Booking | undefined {
+  if (typeof booking === "string") return { type: booking, duration: 1 };
+  return booking;
 }
 
 export function dateKey(year: number, month: number, day: number) {
