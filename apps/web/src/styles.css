@@ -55,7 +55,7 @@ body {
   line-height: 1.4;
 }
 
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 
 .app-header {
@@ -113,8 +113,9 @@ main { max-width: 1240px; margin: 0 auto; padding: 22px 32px 48px; }
 .settings-panel .input-grid[hidden] { display: none; }
 .input-grid { display: grid; grid-template-columns: repeat(3, minmax(150px, 1fr)); gap: 14px; }
 label > span:first-child, .summary-label { display: block; margin-bottom: 7px; color: var(--muted); font-size: .76rem; font-weight: 600; }
-input, select { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); padding: 9px 11px; }
-input:focus, select:focus, button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; }
+input, select, textarea { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); padding: 9px 11px; }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; }
+textarea { display: block; min-height: 104px; resize: vertical; line-height: 1.45; }
 .input-unit { display: flex; position: relative; }
 .input-unit input { padding-right: 48px; }
 .input-unit > span { position: absolute; top: 12px; right: 12px; color: var(--muted); pointer-events: none; }
@@ -208,6 +209,7 @@ input:focus, select:focus, button:focus-visible { outline: 3px solid var(--focus
 .day-status { position: absolute; left: 5px; right: 4px; bottom: 5px; overflow: hidden; font-size: .58rem; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
 .day-compact-status { display: none; font-weight: 800; }
 .day-marker { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .65; }
+.day-note-marker { position: absolute; top: 3px; left: 5px; color: var(--sage-deep); font-size: 1rem; line-height: 1; }
 .single-month { max-width: 900px; }
 .single-month .day { min-height: 110px; aspect-ratio: auto; }
 .single-month .day-number { font-size: 1rem; }
@@ -263,6 +265,12 @@ footer { display: flex; justify-content: space-between; gap: 18px; max-width: 12
 .day-action.overtime { background: var(--orange-soft); color: var(--orange-deep); }
 .day-action.remove { border-color: var(--line); background: var(--surface); color: var(--red); }
 .day-action:disabled { cursor: not-allowed; opacity: .45; }
+.day-note-form { display: grid; gap: 11px; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 18px; }
+.day-note-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.day-note-heading strong { font-size: .92rem; }
+.day-note-heading span { border-radius: 99px; background: var(--surface-muted); color: var(--muted); padding: 4px 8px; font-size: .68rem; font-weight: 700; }
+.day-note-form .button { width: 100%; }
+.day-note-remove { color: var(--red); }
 .day-sheet-note { margin: 14px 4px 0; color: var(--muted); font-size: .72rem; line-height: 1.45; text-align: center; }
 
 .auth-shell { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(340px, .72fr); align-items: stretch; gap: 28px; width: min(1180px, 100%); min-height: 100vh; padding: 28px 32px; }
@@ -364,8 +372,11 @@ footer { display: flex; justify-content: space-between; gap: 18px; max-width: 12
   .minimal-booking:first-child { border-top: 0; }
   .minimal-booking.vacation { box-shadow: inset 4px 0 0 var(--green); }
   .minimal-booking.overtime { box-shadow: inset 4px 0 0 var(--orange); }
+  .minimal-booking.note { box-shadow: inset 4px 0 0 var(--blue); }
   .minimal-booking-date { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 5px; }
   .minimal-booking-date strong { font-family: Georgia, serif; font-size: 1.35rem; }
+  .minimal-booking-copy { display: grid; min-width: 0; }
+  .minimal-booking-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .minimal-booking small { color: var(--muted); }
   .calendar.year-list + .mobile-empty-bookings.visible { display: block; margin: 0; border: 1px dashed var(--line); border-radius: 8px; background: var(--surface); padding: 28px 16px; color: var(--muted); font-size: .88rem; text-align: center; }
   .month-header { display: grid; grid-template-columns: 42px minmax(0, 1fr) 42px; min-height: 56px; padding: 6px 8px; border-right: 0; border-bottom: 1px solid var(--line); text-align: center; }
@@ -405,6 +416,7 @@ footer { display: flex; justify-content: space-between; gap: 18px; max-width: 12
   .day.booked-vacation .day-mobile-label { color: var(--green-dark); }
   .day.booked-overtime .day-mobile-label { color: var(--orange-deep); }
   .day-marker { display: none; }
+  .day-note-marker { top: auto; right: 5px; bottom: 19px; left: auto; }
   .calendar .day-full-status,
   .calendar.all-months .day-compact-status,
   .calendar.year-list .day-compact-status { display: none; }

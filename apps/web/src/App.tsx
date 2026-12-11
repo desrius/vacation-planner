@@ -17,6 +17,7 @@ import {
   type CalendarView,
   type BookingType,
   type BookingDuration,
+  type DayNote,
   type PlanState,
   type Region
 } from "./calendar";
@@ -257,7 +258,8 @@ function Planner({ user }: PlannerProps) {
             ? {
                 ...defaultPlan(),
                 ...savedPlan,
-                bookingDuration: savedPlan.bookingDuration === 0.5 ? 0.5 : 1
+                bookingDuration: savedPlan.bookingDuration === 0.5 ? 0.5 : 1,
+                notes: savedPlan.notes ?? {}
               }
             : defaultPlan()
         );
@@ -377,6 +379,24 @@ function Planner({ user }: PlannerProps) {
     setSelectedDay(null);
   }
 
+  function saveDayNote(key: string, note: DayNote) {
+    setPlan((current) => {
+      const notes = { ...(current.notes ?? {}) };
+      if (!note.title.trim() && !note.text.trim()) {
+        delete notes[key];
+        showToast("Notiz entfernt");
+      } else {
+        notes[key] = {
+          title: note.title.trim(),
+          text: note.text.trim()
+        };
+        showToast("Notiz gespeichert");
+      }
+      return { ...current, notes };
+    });
+    setSelectedDay(null);
+  }
+
   function resetYear() {
     if (!window.confirm(`Alle Eintragungen und Kontodaten für ${year} löschen?`)) return;
     setPlan(defaultPlan());
@@ -398,11 +418,11 @@ function Planner({ user }: PlannerProps) {
           : "Speichern fehlgeschlagen";
   const bookedMonths = useMemo(
     () => new Set(
-      Object.keys(plan.bookings)
+      [...new Set([...Object.keys(plan.bookings), ...Object.keys(plan.notes ?? {})])]
         .filter((key) => parseKey(key).getFullYear() === year)
         .map((key) => parseKey(key).getMonth())
     ),
-    [plan.bookings, year]
+    [plan.bookings, plan.notes, year]
   );
 
   return (
@@ -590,7 +610,7 @@ function Planner({ user }: PlannerProps) {
           ))}
         </section>
         <p className={`mobile-empty-bookings ${bookedMonths.size ? "" : "visible"}`}>
-          Noch keine Urlaubstage oder Überstunden für {year} eingetragen.
+          Noch keine Urlaubstage, Überstunden oder Notizen für {year} eingetragen.
         </p>
       </main>
 
@@ -609,6 +629,7 @@ function Planner({ user }: PlannerProps) {
           dayKey={selectedDay}
           plan={plan}
           onBook={(type) => bookDay(selectedDay, type)}
+          onSaveNote={(note) => saveDayNote(selectedDay, note)}
           onClose={() => setSelectedDay(null)}
         />
       )}
@@ -660,15 +681,15 @@ function Month({
   const cells: Array<number | null> = Array(firstDay).fill(null);
   for (let day = 1; day <= totalDays; day += 1) cells.push(day);
   while (cells.length % 7 !== 0) cells.push(null);
-  const bookedDays = Object.entries(plan.bookings)
-    .filter(([key]) => {
+  const dayEntries = [...new Set([...Object.keys(plan.bookings), ...Object.keys(plan.notes ?? {})])]
+    .filter((key) => {
       const date = parseKey(key);
       return date.getFullYear() === year && date.getMonth() === month;
     })
-    .sort(([left], [right]) => left.localeCompare(right));
+    .sort();
 
   return (
-    <article className={`month-card${month === plan.month ? " mobile-active" : ""}${bookedDays.length ? "" : " no-mobile-bookings"}`}>
+    <article className={`month-card${month === plan.month ? " mobile-active" : ""}${dayEntries.length ? "" : " no-mobile-bookings"}`}>
       <header className="month-header">
         <button
           className="mobile-month-button"
@@ -707,18 +728,26 @@ function Month({
         </div>
       </div>
       <div className="mobile-bookings-only">
-        {bookedDays.map(([key, value]) => {
-          const booking = bookingDetails(value);
-          if (!booking) return null;
+        {dayEntries.map((key) => {
+          const booking = bookingDetails(plan.bookings[key]);
+          const note = plan.notes?.[key];
           const bookedDate = parseKey(key);
           return (
-            <button key={key} type="button" className={`minimal-booking ${booking.type}`} onClick={() => onSelectDay(key)}>
+            <button
+              key={key}
+              type="button"
+              className={`minimal-booking ${booking?.type ?? "note"}`}
+              onClick={() => onSelectDay(key)}
+            >
               <span className="minimal-booking-date">
                 <strong>{bookedDate.getDate()}</strong>
                 <small>{bookedDate.toLocaleDateString("de-DE", { weekday: "short" })}</small>
               </span>
-              <span>{booking.type === "vacation" ? "Urlaub" : "Überstunden"}</span>
-              <small>{booking.duration === 0.5 ? "½ Tag" : "1 Tag"}</small>
+              <span className="minimal-booking-copy">
+                <span>{booking ? booking.type === "vacation" ? "Urlaub" : "Überstunden" : "Notiz"}</span>
+                {note && <small>{note.title || note.text}</small>}
+              </span>
+              <small>{booking ? booking.duration === 0.5 ? "½ Tag" : "1 Tag" : "Privat"}</small>
             </button>
           );
         })}
@@ -749,6 +778,7 @@ function Day({
   const weekend = weekday === 0 || weekday === 6;
   const blocked = weekend || Boolean(holiday);
   const booking = blocked ? undefined : bookingDetails(plan.bookings[key]);
+  const note = plan.notes?.[key];
   const statuses: string[] = [];
   const classNames = ["day"];
 
@@ -770,6 +800,10 @@ function Day({
     if (booking.duration === 0.5) classNames.push("booked-half");
     statuses.push(`Überstunden · ${hoursLabel(plan.dailyHours * booking.duration)}`);
   }
+  if (note) {
+    classNames.push("has-note");
+    statuses.push(`Notiz: ${note.title || note.text}`);
+  }
 
   const fullDate = new Date(year, month, day).toLocaleDateString("de-DE", {
     weekday: "long",
@@ -780,6 +814,7 @@ function Day({
   const details = statuses.length ? `, ${statuses.join(", ")}` : "";
   const compactStatuses: string[] = [];
   if (booking) compactStatuses.push(booking.duration === 0.5 ? "½" : "1");
+  if (note) compactStatuses.push("N");
   if (holiday) compactStatuses.push("F");
   if (schoolVacation) compactStatuses.push("S");
   const mobileLabel = booking
@@ -820,7 +855,8 @@ function Day({
           longPressFired.current = false;
           return;
         }
-        if (!blocked) onToggle(key);
+        if (note) onSelect();
+        else if (!blocked) onToggle(key);
       }}
       onPointerDown={startLongPress}
       onPointerUp={cancelLongPress}
@@ -835,8 +871,10 @@ function Day({
       title={`${fullDate}${details}`}
     >
       {mobileLabel && <span className="day-mobile-label" aria-hidden="true">{mobileLabel}</span>}
+      {!mobileLabel && note && <span className="day-mobile-label" aria-hidden="true">{note.title || "Notiz"}</span>}
       <span className="day-number">{day}</span>
       {holiday && <span className="day-marker" aria-hidden="true" />}
+      {note && <span className="day-note-marker" aria-hidden="true">•</span>}
       <span className="day-status day-full-status">{statuses.join(" · ")}</span>
       <span className="day-status day-compact-status" aria-hidden="true">{compactStatuses.join(" · ")}</span>
     </button>
@@ -847,11 +885,13 @@ function DayActionSheet({
   dayKey,
   plan,
   onBook,
+  onSaveNote,
   onClose
 }: {
   dayKey: string;
   plan: PlanState;
   onBook: (type: BookingType | null) => void;
+  onSaveNote: (note: DayNote) => void;
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -862,6 +902,9 @@ function DayActionSheet({
   const holiday = visibleHoliday(year, month, day, plan.holidayRegion);
   const schoolVacation = visibleSchoolVacation(year, month, day, plan.schoolVacationRegion);
   const booking = bookingDetails(plan.bookings[dayKey]);
+  const savedNote = plan.notes?.[dayKey] ?? { title: "", text: "" };
+  const [noteTitle, setNoteTitle] = useState(savedNote.title);
+  const [noteText, setNoteText] = useState(savedNote.text);
   const bookable = isBookable(year, month, day, plan.holidayRegion);
   const fullDate = date.toLocaleDateString("de-DE", {
     weekday: "long",
@@ -916,6 +959,45 @@ function DayActionSheet({
             Eintrag entfernen
           </button>
         </div>
+        <form
+          className="day-note-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSaveNote({ title: noteTitle, text: noteText });
+          }}
+        >
+          <div className="day-note-heading">
+            <strong>Private Notiz</strong>
+            <span>Nur für dich</span>
+          </div>
+          <label>
+            <span>Titel</span>
+            <input
+              value={noteTitle}
+              maxLength={80}
+              placeholder="z. B. Flug nach Mallorca"
+              onChange={(event) => setNoteTitle(event.target.value)}
+            />
+          </label>
+          <label>
+            <span>Notiz</span>
+            <textarea
+              value={noteText}
+              maxLength={2000}
+              rows={4}
+              placeholder="Details, Erinnerungen oder wichtige Hinweise"
+              onChange={(event) => setNoteText(event.target.value)}
+            />
+          </label>
+          <button className="button primary" type="submit">
+            Notiz speichern
+          </button>
+          {(savedNote.title || savedNote.text) && (
+            <button className="button ghost day-note-remove" type="button" onClick={() => onSaveNote({ title: "", text: "" })}>
+              Notiz entfernen
+            </button>
+          )}
+        </form>
         <p className="day-sheet-note">Die Dauer kannst du oben im Buchungsmenü auf 1 Tag oder ½ Tag ändern.</p>
       </section>
     </dialog>

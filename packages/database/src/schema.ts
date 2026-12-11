@@ -57,6 +57,10 @@ export type Booking = {
   duration: BookingDuration;
 };
 export type BookingValue = BookingType | Booking;
+export type DayNote = {
+  title: string;
+  text: string;
+};
 
 export type VacationPlanState = {
   vacationTotal: number;
@@ -69,6 +73,7 @@ export type VacationPlanState = {
   bookingDuration: BookingDuration;
   month: number;
   bookings: Record<string, BookingValue>;
+  notes: Record<string, DayNote>;
 };
 
 export const vacationPlan = sqliteTable(

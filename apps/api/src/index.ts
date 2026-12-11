@@ -57,12 +57,16 @@ function validPlan(value: unknown, year: number): value is VacationPlanState {
     Number(plan.month) > 11 ||
     !plan.bookings ||
     typeof plan.bookings !== "object" ||
-    Array.isArray(plan.bookings)
+    Array.isArray(plan.bookings) ||
+    (plan.notes !== undefined &&
+      (!plan.notes || typeof plan.notes !== "object" || Array.isArray(plan.notes)))
   ) {
     return false;
   }
 
-  return Object.entries(plan.bookings as Record<string, unknown>).every(
+  const validDate = (date: string) =>
+    date.startsWith(`${year}-`) && /^\d{4}-\d{2}-\d{2}$/.test(date);
+  const validBookings = Object.entries(plan.bookings as Record<string, unknown>).every(
     ([date, booking]) => {
       const validBooking =
         booking === "vacation" ||
@@ -74,12 +78,24 @@ function validPlan(value: unknown, year: number): value is VacationPlanState {
           (Reflect.get(booking, "duration") === 0.5 || Reflect.get(booking, "duration") === 1));
 
       return (
-        date.startsWith(`${year}-`) &&
-        /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+        validDate(date) &&
         validBooking
       );
     }
   );
+  const validNotes = Object.entries((plan.notes ?? {}) as Record<string, unknown>).every(
+    ([date, note]) =>
+      validDate(date) &&
+      note !== null &&
+      typeof note === "object" &&
+      !Array.isArray(note) &&
+      typeof Reflect.get(note, "title") === "string" &&
+      String(Reflect.get(note, "title")).length <= 80 &&
+      typeof Reflect.get(note, "text") === "string" &&
+      String(Reflect.get(note, "text")).length <= 2000
+  );
+
+  return validBookings && validNotes;
 }
 
 app.get("/api/plans/:year", async (c) => {

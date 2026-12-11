@@ -22,6 +22,10 @@ export type Booking = {
   duration: BookingDuration;
 };
 export type BookingValue = BookingType | Booking;
+export type DayNote = {
+  title: string;
+  text: string;
+};
 export type Region = "nrw" | "nds" | "both";
 export type CalendarView = "year-list" | "all-months" | "single-month";
 
@@ -36,6 +40,7 @@ export type PlanState = {
   bookingDuration: BookingDuration;
   month: number;
   bookings: Record<string, BookingValue>;
+  notes: Record<string, DayNote>;
 };
 
 const schoolVacations = [
@@ -99,7 +104,8 @@ export function defaultPlan(): PlanState {
     mode: "vacation",
     bookingDuration: 1,
     month: 0,
-    bookings: {}
+    bookings: {},
+    notes: {}
   };
 }
 
