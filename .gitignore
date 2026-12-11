@@ -3,4 +3,5 @@ dist/
 .wrangler/
 .dev.vars
 *.local
+.ai-test-credentials.md
 .DS_Store

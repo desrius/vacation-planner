@@ -5,7 +5,6 @@ import {
   dayLabel,
   defaultPlan,
   bookingDetails,
-  formatNumber,
   hoursLabel,
   isBookable,
   MONTH_NAMES,
@@ -16,6 +15,7 @@ import {
   WEEKDAY_NAMES,
   YEARS,
   type CalendarView,
+  type BookingType,
   type BookingDuration,
   type PlanState,
   type Region
@@ -229,6 +229,8 @@ function Planner({ user }: PlannerProps) {
   const [plan, setPlan] = useState<PlanState>(defaultPlan);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("loading");
   const [toast, setToast] = useState("");
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const loadedYear = useRef<number | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -354,6 +356,27 @@ function Planner({ user }: PlannerProps) {
     });
   }
 
+  function bookDay(key: string, type: BookingType | null) {
+    const date = parseKey(key);
+    if (!isBookable(year, date.getMonth(), date.getDate(), plan.holidayRegion)) return;
+    setPlan((current) => {
+      const bookings = { ...current.bookings };
+      if (!type) {
+        delete bookings[key];
+        showToast("Markierung entfernt");
+      } else {
+        bookings[key] = { type, duration: current.bookingDuration };
+        showToast(
+          type === "vacation"
+            ? `${dayLabel(current.bookingDuration)} Urlaub eingetragen`
+            : `Überstundenurlaub: ${hoursLabel(current.dailyHours * current.bookingDuration)} verbucht`
+        );
+      }
+      return { ...current, bookings };
+    });
+    setSelectedDay(null);
+  }
+
   function resetYear() {
     if (!window.confirm(`Alle Eintragungen und Kontodaten für ${year} löschen?`)) return;
     setPlan(defaultPlan());
@@ -373,6 +396,14 @@ function Planner({ user }: PlannerProps) {
         : saveStatus === "loading"
           ? "Wird geladen …"
           : "Speichern fehlgeschlagen";
+  const bookedMonths = useMemo(
+    () => new Set(
+      Object.keys(plan.bookings)
+        .filter((key) => parseKey(key).getFullYear() === year)
+        .map((key) => parseKey(key).getMonth())
+    ),
+    [plan.bookings, year]
+  );
 
   return (
     <>
@@ -407,8 +438,21 @@ function Planner({ user }: PlannerProps) {
       </header>
 
       <main>
-        <section className="control-panel" aria-label="Urlaubskonten und Ansichten">
-          <div className="input-grid">
+        <section className={`control-panel settings-panel ${settingsOpen ? "open" : ""}`} aria-label="Einstellungen">
+          <button
+            className="settings-toggle"
+            type="button"
+            aria-expanded={settingsOpen}
+            aria-controls="planner-settings"
+            onClick={() => setSettingsOpen((open) => !open)}
+          >
+            <span>
+              <strong>Einstellungen</strong>
+              <small>{regionNames[plan.holidayRegion]} · {plan.vacationTotal} Urlaubstage</small>
+            </span>
+            <span aria-hidden="true">{settingsOpen ? "−" : "+"}</span>
+          </button>
+          <div className="input-grid" id="planner-settings" hidden={!settingsOpen}>
             <label>
               <span>Kalenderjahr</span>
               <select value={year} onChange={(event) => setYear(Number(event.target.value))}>
@@ -459,51 +503,45 @@ function Planner({ user }: PlannerProps) {
               </select>
             </label>
           </div>
-
-          <div className="summary" aria-live="polite">
-            <div>
-              <span className="summary-label">Urlaub verbleibend</span>
-              <strong className={summary.vacationRemaining < 0 ? "overdrawn" : ""}>{dayLabel(summary.vacationRemaining)}</strong>
-              <small>{dayLabel(summary.vacationUsed)} verplant</small>
-            </div>
-            <div>
-              <span className="summary-label">Überstunden verbleibend</span>
-              <strong className={summary.overtimeRemaining < 0 ? "overdrawn" : ""}>{hoursLabel(summary.overtimeRemaining)}</strong>
-              <small>{hoursLabel(summary.overtimeHours)} / {dayLabel(summary.overtimeDays)} verplant</small>
-            </div>
-            <div>
-              <span className="summary-label">Insgesamt frei</span>
-              <strong>{dayLabel(summary.vacationUsed + summary.overtimeDays)}</strong>
-              <small>
-                {summary.vacationRemaining < 0 || summary.overtimeRemaining < 0
-                  ? "Kontingent wird überschritten"
-                  : "Wochenenden & Feiertage ausgenommen"}
-              </small>
-            </div>
-          </div>
-
-          <div className="toolbar">
-            <Segmented
-              label="Kalenderansicht"
-              value={plan.view}
-              options={[
-                ["year-list", "Ganzes Jahr"],
-                ["all-months", "12 Monate"],
-                ["single-month", "Monatsansicht"]
-              ]}
-              onChange={(value) => update("view", value as CalendarView)}
-            />
-            {plan.view === "single-month" && (
-              <div className="month-picker-wrap">
-                <button className="icon-button" type="button" aria-label="Vorheriger Monat" onClick={() => update("month", (plan.month + 11) % 12)}>←</button>
-                <select aria-label="Monat auswählen" value={plan.month} onChange={(event) => update("month", Number(event.target.value))}>
-                  {MONTH_NAMES.map((name, index) => <option key={name} value={index}>{name}</option>)}
-                </select>
-                <button className="icon-button" type="button" aria-label="Nächster Monat" onClick={() => update("month", (plan.month + 1) % 12)}>→</button>
-              </div>
-            )}
-          </div>
         </section>
+
+        <div className="summary compact-summary" aria-live="polite">
+          <div>
+            <span className="summary-label">Urlaub übrig</span>
+            <strong className={summary.vacationRemaining < 0 ? "overdrawn" : ""}>{dayLabel(summary.vacationRemaining)}</strong>
+          </div>
+          <div>
+            <span className="summary-label">Überstunden übrig</span>
+            <strong className={summary.overtimeRemaining < 0 ? "overdrawn" : ""}>{hoursLabel(summary.overtimeRemaining)}</strong>
+          </div>
+          <div>
+            <span className="summary-label">Freie Tage geplant</span>
+            <strong>{dayLabel(summary.vacationUsed + summary.overtimeDays)}</strong>
+          </div>
+        </div>
+
+        <div className="toolbar calendar-toolbar">
+          <Segmented
+            label="Kalenderansicht"
+            className="view-switch"
+            value={plan.view}
+            options={[
+              ["single-month", "Monat"],
+              ["all-months", "Alle"],
+              ["year-list", "Nur gebucht"]
+            ]}
+            onChange={(value) => update("view", value as CalendarView)}
+          />
+          {plan.view === "single-month" && (
+            <div className="month-picker-wrap desktop-month-picker">
+              <button className="icon-button" type="button" aria-label="Vorheriger Monat" onClick={() => update("month", (plan.month + 11) % 12)}>←</button>
+              <select aria-label="Monat auswählen" value={plan.month} onChange={(event) => update("month", Number(event.target.value))}>
+                {MONTH_NAMES.map((name, index) => <option key={name} value={index}>{name}</option>)}
+              </select>
+              <button className="icon-button" type="button" aria-label="Nächster Monat" onClick={() => update("month", (plan.month + 1) % 12)}>→</button>
+            </div>
+          )}
+        </div>
 
         <section className="booking-dock" aria-label="Buchungsauswahl">
           <div className="booking-dock-heading">
@@ -534,7 +572,8 @@ function Planner({ user }: PlannerProps) {
         </section>
 
         <p className="hint">
-          Buchungsart und Dauer bleiben griffbereit. Kurzzeichen: F = Feiertag, S = Schulferien.
+          <span className="desktop-hint">Buchungsart und Dauer bleiben griffbereit. Gedrückt halten zeigt alle Tagesdetails.</span>
+          <span className="mobile-hint">Tippen zum Buchen · Gedrückt halten für Details</span>
         </p>
         {year === 2030 && <p className="year-note">Für 2030 sind Schulferien bislang nur bis einschließlich Sommerferien veröffentlicht.</p>}
         <section className={`calendar ${plan.view}`} aria-label={`Jahreskalender ${year}`}>
@@ -545,9 +584,14 @@ function Planner({ user }: PlannerProps) {
               month={month}
               plan={plan}
               onToggle={toggleBooking}
+              onSelectDay={setSelectedDay}
+              onChangeMonth={(nextMonth) => update("month", nextMonth)}
             />
           ))}
         </section>
+        <p className={`mobile-empty-bookings ${bookedMonths.size ? "" : "visible"}`}>
+          Noch keine Urlaubstage oder Überstunden für {year} eingetragen.
+        </p>
       </main>
 
       <footer>
@@ -560,6 +604,14 @@ function Planner({ user }: PlannerProps) {
         </span>
       </footer>
       <div className={`toast ${toast ? "visible" : ""}`} role="status" aria-live="polite">{toast}</div>
+      {selectedDay && (
+        <DayActionSheet
+          dayKey={selectedDay}
+          plan={plan}
+          onBook={(type) => bookDay(selectedDay, type)}
+          onClose={() => setSelectedDay(null)}
+        />
+      )}
     </>
   );
 }
@@ -592,33 +644,49 @@ function Month({
   year,
   month,
   plan,
-  onToggle
+  onToggle,
+  onSelectDay,
+  onChangeMonth
 }: {
   year: number;
   month: number;
   plan: PlanState;
   onToggle: (key: string) => void;
+  onSelectDay: (key: string) => void;
+  onChangeMonth: (month: number) => void;
 }) {
   const firstDay = (new Date(year, month, 1).getDay() + 6) % 7;
   const totalDays = new Date(year, month + 1, 0).getDate();
   const cells: Array<number | null> = Array(firstDay).fill(null);
   for (let day = 1; day <= totalDays; day += 1) cells.push(day);
   while (cells.length % 7 !== 0) cells.push(null);
-
-  let workdays = 0;
-  for (let day = 1; day <= totalDays; day += 1) {
-    if (isBookable(year, month, day, plan.holidayRegion)) workdays += 1;
-  }
-  const planned = Object.entries(plan.bookings).filter(([key]) => {
-    const date = parseKey(key);
-    return date.getFullYear() === year && date.getMonth() === month;
-  }).reduce((total, [, booking]) => total + (bookingDetails(booking)?.duration ?? 0), 0);
+  const bookedDays = Object.entries(plan.bookings)
+    .filter(([key]) => {
+      const date = parseKey(key);
+      return date.getFullYear() === year && date.getMonth() === month;
+    })
+    .sort(([left], [right]) => left.localeCompare(right));
 
   return (
-    <article className="month-card">
+    <article className={`month-card${month === plan.month ? " mobile-active" : ""}${bookedDays.length ? "" : " no-mobile-bookings"}`}>
       <header className="month-header">
+        <button
+          className="mobile-month-button"
+          type="button"
+          aria-label="Vorheriger Monat"
+          onClick={() => onChangeMonth((plan.month + 11) % 12)}
+        >
+          ←
+        </button>
         <h2>{MONTH_NAMES[month]} {year}</h2>
-        <span>{dayLabel(planned)} / {dayLabel(workdays)} verplant</span>
+        <button
+          className="mobile-month-button"
+          type="button"
+          aria-label="Nächster Monat"
+          onClick={() => onChangeMonth((plan.month + 1) % 12)}
+        >
+          →
+        </button>
       </header>
       <div className="calendar-body">
         <div className="weekdays">{WEEKDAY_NAMES.map((day) => <span key={day}>{day}</span>)}</div>
@@ -626,9 +694,34 @@ function Month({
           {cells.map((day, index) => day === null ? (
             <span className="day empty" aria-hidden="true" key={`empty-${index}`} />
           ) : (
-            <Day key={day} year={year} month={month} day={day} plan={plan} onToggle={onToggle} />
+            <Day
+              key={day}
+              year={year}
+              month={month}
+              day={day}
+              plan={plan}
+              onToggle={onToggle}
+              onSelect={() => onSelectDay(dateKey(year, month, day))}
+            />
           ))}
         </div>
+      </div>
+      <div className="mobile-bookings-only">
+        {bookedDays.map(([key, value]) => {
+          const booking = bookingDetails(value);
+          if (!booking) return null;
+          const bookedDate = parseKey(key);
+          return (
+            <button key={key} type="button" className={`minimal-booking ${booking.type}`} onClick={() => onSelectDay(key)}>
+              <span className="minimal-booking-date">
+                <strong>{bookedDate.getDate()}</strong>
+                <small>{bookedDate.toLocaleDateString("de-DE", { weekday: "short" })}</small>
+              </span>
+              <span>{booking.type === "vacation" ? "Urlaub" : "Überstunden"}</span>
+              <small>{booking.duration === 0.5 ? "½ Tag" : "1 Tag"}</small>
+            </button>
+          );
+        })}
       </div>
     </article>
   );
@@ -639,13 +732,15 @@ function Day({
   month,
   day,
   plan,
-  onToggle
+  onToggle,
+  onSelect
 }: {
   year: number;
   month: number;
   day: number;
   plan: PlanState;
   onToggle: (key: string) => void;
+  onSelect: () => void;
 }) {
   const key = dateKey(year, month, day);
   const holiday = visibleHoliday(year, month, day, plan.holidayRegion);
@@ -687,20 +782,143 @@ function Day({
   if (booking) compactStatuses.push(booking.duration === 0.5 ? "½" : "1");
   if (holiday) compactStatuses.push("F");
   if (schoolVacation) compactStatuses.push("S");
+  const mobileLabel = booking
+    ? booking.type === "vacation"
+      ? `${booking.duration === 0.5 ? "½ " : ""}Urlaub`
+      : `${booking.duration === 0.5 ? "½ " : ""}Ü.-Zeit`
+    : holiday
+      ? "Feiert."
+      : schoolVacation
+        ? "Ferien"
+        : "";
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressFired = useRef(false);
+
+  function cancelLongPress() {
+    if (longPressTimer.current) clearTimeout(longPressTimer.current);
+    longPressTimer.current = null;
+  }
+
+  function startLongPress(event: React.PointerEvent<HTMLButtonElement>) {
+    longPressFired.current = false;
+    if (event.pointerType === "mouse") return;
+    cancelLongPress();
+    longPressTimer.current = setTimeout(() => {
+      longPressFired.current = true;
+      onSelect();
+      if ("vibrate" in navigator) navigator.vibrate(25);
+    }, 550);
+  }
+
   return (
     <button
       type="button"
       className={classNames.join(" ")}
-      disabled={blocked}
-      onClick={() => onToggle(key)}
+      aria-disabled={blocked}
+      onClick={() => {
+        if (longPressFired.current) {
+          longPressFired.current = false;
+          return;
+        }
+        if (!blocked) onToggle(key);
+      }}
+      onPointerDown={startLongPress}
+      onPointerUp={cancelLongPress}
+      onPointerCancel={cancelLongPress}
+      onPointerLeave={cancelLongPress}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        cancelLongPress();
+        onSelect();
+      }}
       aria-label={`${fullDate}${details}`}
       title={`${fullDate}${details}`}
     >
+      {mobileLabel && <span className="day-mobile-label" aria-hidden="true">{mobileLabel}</span>}
       <span className="day-number">{day}</span>
       {holiday && <span className="day-marker" aria-hidden="true" />}
       <span className="day-status day-full-status">{statuses.join(" · ")}</span>
       <span className="day-status day-compact-status" aria-hidden="true">{compactStatuses.join(" · ")}</span>
     </button>
+  );
+}
+
+function DayActionSheet({
+  dayKey,
+  plan,
+  onBook,
+  onClose
+}: {
+  dayKey: string;
+  plan: PlanState;
+  onBook: (type: BookingType | null) => void;
+  onClose: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const date = parseKey(dayKey);
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  const day = date.getDate();
+  const holiday = visibleHoliday(year, month, day, plan.holidayRegion);
+  const schoolVacation = visibleSchoolVacation(year, month, day, plan.schoolVacationRegion);
+  const booking = bookingDetails(plan.bookings[dayKey]);
+  const bookable = isBookable(year, month, day, plan.holidayRegion);
+  const fullDate = date.toLocaleDateString("de-DE", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  });
+  const details = [
+    holiday ? holiday.names.join(", ") : null,
+    schoolVacation
+      ? schoolVacation.names.map((name) => `${name} (${shortRegionLabel(schoolVacation.regions)})`).join(", ")
+      : null,
+    booking
+      ? `${booking.type === "vacation" ? "Urlaub" : "Überstunden"} · ${dayLabel(booking.duration)}`
+      : null
+  ].filter((detail): detail is string => Boolean(detail));
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="day-sheet-dialog"
+      aria-labelledby="day-sheet-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <section
+        className="day-sheet"
+      >
+        <div className="day-sheet-handle" aria-hidden="true" />
+        <button className="day-sheet-close" type="button" aria-label="Details schließen" onClick={onClose}>×</button>
+        <p className="eyebrow">Tagesdetails</p>
+        <h2 id="day-sheet-title">{fullDate}</h2>
+        <div className="day-sheet-details">
+          {details.length ? details.map((detail) => <p key={detail}>{detail}</p>) : <p>Kein besonderer Eintrag</p>}
+          {!bookable && <p>Wochenenden und Feiertage können nicht gebucht werden.</p>}
+        </div>
+        <div className="day-sheet-actions">
+          <button className="day-action vacation" type="button" disabled={!bookable} onClick={() => onBook("vacation")}>
+            Urlaub · {dayLabel(plan.bookingDuration)}
+          </button>
+          <button className="day-action overtime" type="button" disabled={!bookable} onClick={() => onBook("overtime")}>
+            Überstunden · {hoursLabel(plan.dailyHours * plan.bookingDuration)}
+          </button>
+          <button className="day-action remove" type="button" disabled={!booking} onClick={() => onBook(null)}>
+            Eintrag entfernen
+          </button>
+        </div>
+        <p className="day-sheet-note">Die Dauer kannst du oben im Buchungsmenü auf 1 Tag oder ½ Tag ändern.</p>
+      </section>
+    </dialog>
   );
 }
 
