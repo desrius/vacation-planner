@@ -16,6 +16,16 @@ sowie Überstunden pro Benutzer und Kalenderjahr in Cloudflare D1.
 Frontend, Auth-Endpoints und API werden unter derselben Domain bereitgestellt. Dadurch bleiben
 Session-Cookies same-site und es ist keine CORS-Konfiguration erforderlich.
 
+## Designrichtlinien
+
+- Die UI verwendet die zentralen Farbvariablen in `apps/web/src/styles.css`: warme Cremeflächen,
+  weicher Waldgrün-Text, Salbeigrün für Aktionen sowie Orange, Gold und Blau für Akzente.
+- Dekorative Kreise im Hintergrund müssen immer scharfe, klare Kanten haben. Keine `blur()`-Filter,
+  verschwommenen Hintergründe oder weichen Glow-Effekte für diese Kreise verwenden.
+- Mobile Ansichten dürfen niemals horizontal über die Viewport-Breite hinausragen.
+- Farben für Text und UI-Komponenten müssen weich wirken und gleichzeitig ausreichenden
+  WCAG-AA-Kontrast zu ihrem Hintergrund besitzen.
+
 ## Lokal entwickeln
 
 Voraussetzungen: Node.js 22 oder neuer und pnpm.
@@ -28,6 +38,24 @@ pnpm db:migrate
 
 Setze in `.dev.vars` einen zufälligen Wert mit mindestens 32 Zeichen für
 `BETTER_AUTH_SECRET`.
+
+`BETTER_AUTH_URL` ist lokal nicht erforderlich und sollte dort entfernt werden, damit
+Passwort-Reset-Links denselben lokalen Origin wie die aktuell geöffnete Anwendung verwenden.
+In Produktion kann die Variable für eine feste Custom Domain gesetzt werden.
+
+Für „Passwort vergessen“ sind zusätzlich ein Resend-API-Schlüssel und eine verifizierte
+Absenderadresse erforderlich:
+
+```env
+RESEND_API_KEY=re_...
+RESET_EMAIL_FROM=Urlaubsplaner <noreply@example.com>
+```
+
+In Produktion werden diese Werte als verschlüsselte Worker-Secrets gesetzt. Ohne sie bleibt
+der Ablauf sichtbar, meldet aber nachvollziehbar, dass der E-Mail-Dienst nicht konfiguriert ist.
+
+Die E-Mail enthält direkt die öffentliche Frontend-URL (`/reset-password?token=…`). Der
+Benutzer wird deshalb nicht zuerst zu einem Better-Auth-API-Endpunkt gesendet.
 
 Starte API und Frontend in zwei Terminals:
 
@@ -83,13 +111,22 @@ pnpm build
    openssl rand -base64 32
    ```
 
-4. Migrationen auf die Remote-Datenbank anwenden:
+4. Die E-Mail-Zustellung für die Passwortzurücksetzung als Secrets konfigurieren:
+
+   ```bash
+   pnpm exec wrangler secret put RESEND_API_KEY
+   pnpm exec wrangler secret put RESET_EMAIL_FROM
+   ```
+
+   `RESET_EMAIL_FROM` muss eine bei Resend verifizierte Absenderadresse verwenden.
+
+5. Migrationen auf die Remote-Datenbank anwenden:
 
    ```bash
    pnpm db:migrate:remote
    ```
 
-5. Den Worker einmalig lokal deployen oder in Cloudflare Workers Builds mit dem
+6. Den Worker einmalig lokal deployen oder in Cloudflare Workers Builds mit dem
    GitHub-Repository verbinden:
 
    ```bash
