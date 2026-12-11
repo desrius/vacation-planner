@@ -263,20 +263,32 @@ function Planner({ user }: PlannerProps) {
   return (
     <>
       <header className="app-header">
-        <div>
-          <p className="eyebrow">Feiertage: {regionNames[plan.holidayRegion]} · Ferien: {regionNames[plan.schoolVacationRegion]} · {year}</p>
+        <div className="header-brand">
+          <p className="eyebrow">{year} · {regionNames[plan.holidayRegion]}</p>
           <h1>Urlaubsplaner</h1>
           <p className="header-subtitle">Dein Jahr auf einen Blick. Jeder freie Arbeitstag zählt.</p>
         </div>
         <div className="account-area">
-          <div className="account-copy"><strong>{user.name}</strong><span>{user.email}</span></div>
-          <div className="header-actions">
-            <span className={`save-status ${saveStatus === "error" ? "error" : ""}`} role="status">
-              <span aria-hidden="true" />{statusText}
-            </span>
-            <button className="button secondary" type="button" onClick={resetYear}>Zurücksetzen</button>
-            <button className="button ghost" type="button" onClick={signOut}>Abmelden</button>
-          </div>
+          <span
+            className={`save-status ${saveStatus === "error" ? "error" : ""}`}
+            role="status"
+            title={statusText}
+          >
+            <span aria-hidden="true" />
+            <span className="save-status-text">{statusText}</span>
+          </span>
+          <details className="account-menu">
+            <summary aria-label="Konto und Aktionen">
+              <span className="account-avatar" aria-hidden="true">{user.name.trim().charAt(0).toUpperCase()}</span>
+              <span className="account-summary">Konto</span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div className="account-popover">
+              <div className="account-copy"><strong>{user.name}</strong><span>{user.email}</span></div>
+              <button className="button secondary" type="button" onClick={resetYear}>Jahr zurücksetzen</button>
+              <button className="button ghost" type="button" onClick={signOut}>Abmelden</button>
+            </div>
+          </details>
         </div>
       </header>
 
@@ -367,26 +379,6 @@ function Planner({ user }: PlannerProps) {
               ]}
               onChange={(value) => update("view", value as CalendarView)}
             />
-            <Segmented
-              label="Klick markiert als"
-              className="booking-mode"
-              value={plan.mode}
-              options={[
-                ["vacation", <><span className="swatch vacation" />Urlaub</>],
-                ["overtime", <><span className="swatch overtime" />Überstunden</>],
-                ["remove", "Entfernen"]
-              ]}
-              onChange={(value) => update("mode", value as PlanState["mode"])}
-            />
-            <Segmented
-              label="Buchungsdauer"
-              value={String(plan.bookingDuration)}
-              options={[
-                ["1", "1 Tag"],
-                ["0.5", "0,5 Tag"]
-              ]}
-              onChange={(value) => update("bookingDuration", Number(value) as BookingDuration)}
-            />
             {plan.view === "single-month" && (
               <div className="month-picker-wrap">
                 <button className="icon-button" type="button" aria-label="Vorheriger Monat" onClick={() => update("month", (plan.month + 11) % 12)}>←</button>
@@ -399,7 +391,37 @@ function Planner({ user }: PlannerProps) {
           </div>
         </section>
 
-        <p className="hint">Wähle Art und Dauer der Buchung und klicke danach auf einen Arbeitstag.</p>
+        <section className="booking-dock" aria-label="Buchungsauswahl">
+          <div className="booking-dock-heading">
+            <span>Buchung</span>
+            <small>Tag auswählen</small>
+          </div>
+          <Segmented
+            label="Klick markiert als"
+            className="booking-mode"
+            value={plan.mode}
+            options={[
+              ["vacation", <><span className="swatch vacation" />Urlaub</>],
+              ["overtime", <><span className="swatch overtime" /><span className="overtime-long">Überstunden</span><span className="overtime-short">Ü.-Zeit</span></>],
+              ["remove", "Entfernen"]
+            ]}
+            onChange={(value) => update("mode", value as PlanState["mode"])}
+          />
+          <Segmented
+            label="Buchungsdauer"
+            className="duration-mode"
+            value={String(plan.bookingDuration)}
+            options={[
+              ["1", "1 Tag"],
+              ["0.5", "½ Tag"]
+            ]}
+            onChange={(value) => update("bookingDuration", Number(value) as BookingDuration)}
+          />
+        </section>
+
+        <p className="hint">
+          Buchungsart und Dauer bleiben griffbereit. Kurzzeichen: F = Feiertag, S = Schulferien.
+        </p>
         {year === 2030 && <p className="year-note">Für 2030 sind Schulferien bislang nur bis einschließlich Sommerferien veröffentlicht.</p>}
         <section className={`calendar ${plan.view}`} aria-label={`Jahreskalender ${year}`}>
           {(plan.view === "single-month" ? [plan.month] : MONTH_NAMES.map((_, index) => index)).map((month) => (
@@ -547,6 +569,10 @@ function Day({
     year: "numeric"
   });
   const details = statuses.length ? `, ${statuses.join(", ")}` : "";
+  const compactStatuses: string[] = [];
+  if (booking) compactStatuses.push(booking.duration === 0.5 ? "½" : "1");
+  if (holiday) compactStatuses.push("F");
+  if (schoolVacation) compactStatuses.push("S");
   return (
     <button
       type="button"
@@ -558,7 +584,8 @@ function Day({
     >
       <span className="day-number">{day}</span>
       {holiday && <span className="day-marker" aria-hidden="true" />}
-      <span className="day-status">{statuses.join(" · ")}</span>
+      <span className="day-status day-full-status">{statuses.join(" · ")}</span>
+      <span className="day-status day-compact-status" aria-hidden="true">{compactStatuses.join(" · ")}</span>
     </button>
   );
 }
