@@ -1,0 +1,15 @@
+name = "vacation-planner"
+main = "apps/api/src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./apps/web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vacation-planner"
+database_id = "4a5e0178-2d92-4064-a1e0-5a59ec1ee972"
+migrations_dir = "migrations"

@@ -1,0 +1,534 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { authClient } from "./auth-client";
+import {
+  dateKey,
+  dayLabel,
+  defaultPlan,
+  formatNumber,
+  hoursLabel,
+  isBookable,
+  MONTH_NAMES,
+  parseKey,
+  shortRegionLabel,
+  visibleHoliday,
+  visibleSchoolVacation,
+  WEEKDAY_NAMES,
+  YEARS,
+  type CalendarView,
+  type PlanState,
+  type Region
+} from "./calendar";
+
+type SaveStatus = "loading" | "saved" | "saving" | "error";
+
+function AuthScreen() {
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setPending(true);
+    const form = new FormData(event.currentTarget);
+    const email = String(form.get("email"));
+    const password = String(form.get("password"));
+    const result =
+      mode === "login"
+        ? await authClient.signIn.email({ email, password })
+        : await authClient.signUp.email({ email, password, name: String(form.get("name")) });
+    setPending(false);
+    if (result.error) setError(result.error.message || "Anmeldung fehlgeschlagen.");
+  }
+
+  return (
+    <main className="auth-shell">
+      <section className="auth-intro">
+        <p className="eyebrow">Dein persönlicher Jahresplan</p>
+        <h1>Urlaub planen. Zeit zurückgewinnen.</h1>
+        <p>
+          Behalte Urlaubstage, Überstunden und freie Brückentage von 2027 bis 2030 im Blick. Deine Planung
+          wird sicher deinem Konto zugeordnet und auf Cloudflare D1 gespeichert.
+        </p>
+        <div className="auth-highlights">
+          <span>Geräteübergreifend</span>
+          <span>Automatisch gespeichert</span>
+          <span>Benutzerbezogen</span>
+        </div>
+      </section>
+      <section className="auth-card" aria-labelledby="auth-title">
+        <p className="eyebrow">{mode === "login" ? "Willkommen zurück" : "Kostenloses Konto"}</p>
+        <h2 id="auth-title">{mode === "login" ? "Anmelden" : "Konto erstellen"}</h2>
+        <div className="auth-tabs" role="group" aria-label="Anmeldeoption">
+          <button className={mode === "login" ? "active" : ""} type="button" onClick={() => setMode("login")}>
+            Anmelden
+          </button>
+          <button
+            className={mode === "register" ? "active" : ""}
+            type="button"
+            onClick={() => setMode("register")}
+          >
+            Registrieren
+          </button>
+        </div>
+        <form onSubmit={submit}>
+          {mode === "register" && (
+            <label>
+              <span>Name</span>
+              <input name="name" autoComplete="name" required maxLength={100} placeholder="Dein Name" />
+            </label>
+          )}
+          <label>
+            <span>E-Mail</span>
+            <input name="email" type="email" autoComplete="email" required placeholder="du@example.de" />
+          </label>
+          <label>
+            <span>Passwort</span>
+            <input
+              name="password"
+              type="password"
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              required
+              minLength={10}
+              placeholder="Mindestens 10 Zeichen"
+            />
+          </label>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <button className="button primary auth-submit" disabled={pending}>
+            {pending ? "Bitte warten …" : mode === "login" ? "Anmelden" : "Konto erstellen"}
+          </button>
+        </form>
+        <p className="auth-note">Passwörter werden von Better Auth sicher gehasht. Es werden keine Cloud-Anbieter benötigt.</p>
+      </section>
+    </main>
+  );
+}
+
+type PlannerProps = {
+  user: { name: string; email: string };
+};
+
+function Planner({ user }: PlannerProps) {
+  const [year, setYear] = useState<number>(YEARS[0]);
+  const [plan, setPlan] = useState<PlanState>(defaultPlan);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>("loading");
+  const [toast, setToast] = useState("");
+  const loadedYear = useRef<number | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function showToast(message: string) {
+    setToast(message);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 2200);
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    loadedYear.current = null;
+    setSaveStatus("loading");
+    fetch(`/api/plans/${year}`, { credentials: "same-origin" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Plan konnte nicht geladen werden.");
+        return response.json() as Promise<{ plan: PlanState | null }>;
+      })
+      .then(({ plan: savedPlan }) => {
+        if (cancelled) return;
+        setPlan(savedPlan ?? defaultPlan());
+        loadedYear.current = year;
+        setSaveStatus("saved");
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPlan(defaultPlan());
+        setSaveStatus("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [year]);
+
+  useEffect(() => {
+    if (loadedYear.current !== year) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    setSaveStatus("saving");
+    saveTimer.current = setTimeout(() => {
+      fetch(`/api/plans/${year}`, {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(plan)
+      })
+        .then((response) => {
+          if (!response.ok) throw new Error("Speichern fehlgeschlagen.");
+          setSaveStatus("saved");
+        })
+        .catch(() => setSaveStatus("error"));
+    }, 450);
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [plan, year]);
+
+  const summary = useMemo(() => {
+    const entries = Object.entries(plan.bookings).filter(([key]) => {
+      const date = parseKey(key);
+      return date.getFullYear() === year && isBookable(year, date.getMonth(), date.getDate(), plan.holidayRegion);
+    });
+    const vacationUsed = entries.filter(([, type]) => type === "vacation").length;
+    const overtimeDays = entries.filter(([, type]) => type === "overtime").length;
+    const overtimeHours = overtimeDays * plan.dailyHours;
+    return {
+      vacationUsed,
+      overtimeDays,
+      overtimeHours,
+      vacationRemaining: plan.vacationTotal - vacationUsed,
+      overtimeRemaining: plan.overtimeTotal - overtimeHours
+    };
+  }, [plan, year]);
+
+  function update<K extends keyof PlanState>(key: K, value: PlanState[K]) {
+    setPlan((current) => ({ ...current, [key]: value }));
+  }
+
+  function toggleBooking(key: string) {
+    const date = parseKey(key);
+    if (!isBookable(year, date.getMonth(), date.getDate(), plan.holidayRegion)) return;
+    setPlan((current) => {
+      const bookings = { ...current.bookings };
+      if (current.mode === "remove" || bookings[key] === current.mode) {
+        delete bookings[key];
+        showToast("Markierung entfernt");
+      } else {
+        bookings[key] = current.mode;
+        showToast(
+          current.mode === "vacation"
+            ? "Urlaub eingetragen"
+            : `Überstundenurlaub: ${hoursLabel(current.dailyHours)} verbucht`
+        );
+      }
+      return { ...current, bookings };
+    });
+  }
+
+  function resetYear() {
+    if (!window.confirm(`Alle Eintragungen und Kontodaten für ${year} löschen?`)) return;
+    setPlan(defaultPlan());
+    showToast(`Urlaubsplaner ${year} zurückgesetzt`);
+  }
+
+  async function signOut() {
+    await authClient.signOut();
+  }
+
+  const regionNames = { nrw: "NRW", nds: "Niedersachsen", both: "NRW + Niedersachsen" };
+  const statusText =
+    saveStatus === "saved"
+      ? "In Cloud gespeichert"
+      : saveStatus === "saving"
+        ? "Wird gespeichert …"
+        : saveStatus === "loading"
+          ? "Wird geladen …"
+          : "Speichern fehlgeschlagen";
+
+  return (
+    <>
+      <header className="app-header">
+        <div>
+          <p className="eyebrow">Feiertage: {regionNames[plan.holidayRegion]} · Ferien: {regionNames[plan.schoolVacationRegion]} · {year}</p>
+          <h1>Urlaubsplaner</h1>
+          <p className="header-subtitle">Dein Jahr auf einen Blick. Jeder freie Arbeitstag zählt.</p>
+        </div>
+        <div className="account-area">
+          <div className="account-copy"><strong>{user.name}</strong><span>{user.email}</span></div>
+          <div className="header-actions">
+            <span className={`save-status ${saveStatus === "error" ? "error" : ""}`} role="status">
+              <span aria-hidden="true" />{statusText}
+            </span>
+            <button className="button secondary" type="button" onClick={resetYear}>Zurücksetzen</button>
+            <button className="button ghost" type="button" onClick={signOut}>Abmelden</button>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <section className="control-panel" aria-label="Urlaubskonten und Ansichten">
+          <div className="input-grid">
+            <label>
+              <span>Kalenderjahr</span>
+              <select value={year} onChange={(event) => setYear(Number(event.target.value))}>
+                {YEARS.map((option) => <option key={option} value={option}>{option}</option>)}
+              </select>
+            </label>
+            <label>
+              <span>Urlaubstage verfügbar</span>
+              <input
+                type="number" min="0" max="366" step="0.5" value={plan.vacationTotal}
+                onChange={(event) => update("vacationTotal", Math.max(0, Number(event.target.value)))}
+              />
+            </label>
+            <label>
+              <span>Überstunden-Guthaben</span>
+              <span className="input-unit">
+                <input
+                  type="number" min="0" max="10000" step="0.5" value={plan.overtimeTotal}
+                  onChange={(event) => update("overtimeTotal", Math.max(0, Number(event.target.value)))}
+                />
+                <span>Std.</span>
+              </span>
+            </label>
+            <label>
+              <span>Arbeitszeit pro Tag</span>
+              <span className="input-unit">
+                <input
+                  type="number" min="0.5" max="24" step="0.5" value={plan.dailyHours}
+                  onChange={(event) => update("dailyHours", Math.max(0.5, Number(event.target.value)))}
+                />
+                <span>Std.</span>
+              </span>
+            </label>
+            <label>
+              <span>Feiertagsgebiet</span>
+              <select value={plan.holidayRegion} onChange={(event) => update("holidayRegion", event.target.value as Region)}>
+                <option value="nrw">Nordrhein-Westfalen</option>
+                <option value="nds">Niedersachsen</option>
+                <option value="both">NRW und Niedersachsen</option>
+              </select>
+            </label>
+            <label>
+              <span>Schulferiengebiet</span>
+              <select value={plan.schoolVacationRegion} onChange={(event) => update("schoolVacationRegion", event.target.value as Region)}>
+                <option value="nrw">Nordrhein-Westfalen</option>
+                <option value="nds">Niedersachsen</option>
+                <option value="both">NRW und Niedersachsen</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="summary" aria-live="polite">
+            <div>
+              <span className="summary-label">Urlaub verbleibend</span>
+              <strong className={summary.vacationRemaining < 0 ? "overdrawn" : ""}>{dayLabel(summary.vacationRemaining)}</strong>
+              <small>{dayLabel(summary.vacationUsed)} verplant</small>
+            </div>
+            <div>
+              <span className="summary-label">Überstunden verbleibend</span>
+              <strong className={summary.overtimeRemaining < 0 ? "overdrawn" : ""}>{hoursLabel(summary.overtimeRemaining)}</strong>
+              <small>{hoursLabel(summary.overtimeHours)} / {dayLabel(summary.overtimeDays)} verplant</small>
+            </div>
+            <div>
+              <span className="summary-label">Insgesamt frei</span>
+              <strong>{dayLabel(summary.vacationUsed + summary.overtimeDays)}</strong>
+              <small>
+                {summary.vacationRemaining < 0 || summary.overtimeRemaining < 0
+                  ? "Kontingent wird überschritten"
+                  : "Wochenenden & Feiertage ausgenommen"}
+              </small>
+            </div>
+          </div>
+
+          <div className="toolbar">
+            <Segmented
+              label="Kalenderansicht"
+              value={plan.view}
+              options={[
+                ["year-list", "Ganzes Jahr"],
+                ["all-months", "12 Monate"],
+                ["single-month", "Monatsansicht"]
+              ]}
+              onChange={(value) => update("view", value as CalendarView)}
+            />
+            <Segmented
+              label="Klick markiert als"
+              className="booking-mode"
+              value={plan.mode}
+              options={[
+                ["vacation", <><span className="swatch vacation" />Urlaub</>],
+                ["overtime", <><span className="swatch overtime" />Überstunden</>],
+                ["remove", "Entfernen"]
+              ]}
+              onChange={(value) => update("mode", value as PlanState["mode"])}
+            />
+            {plan.view === "single-month" && (
+              <div className="month-picker-wrap">
+                <button className="icon-button" type="button" aria-label="Vorheriger Monat" onClick={() => update("month", (plan.month + 11) % 12)}>←</button>
+                <select aria-label="Monat auswählen" value={plan.month} onChange={(event) => update("month", Number(event.target.value))}>
+                  {MONTH_NAMES.map((name, index) => <option key={name} value={index}>{name}</option>)}
+                </select>
+                <button className="icon-button" type="button" aria-label="Nächster Monat" onClick={() => update("month", (plan.month + 1) % 12)}>→</button>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <p className="hint">Wähle oben Urlaub, Überstunden oder Entfernen und klicke danach auf einen Arbeitstag.</p>
+        {year === 2030 && <p className="year-note">Für 2030 sind Schulferien bislang nur bis einschließlich Sommerferien veröffentlicht.</p>}
+        <section className={`calendar ${plan.view}`} aria-label={`Jahreskalender ${year}`}>
+          {(plan.view === "single-month" ? [plan.month] : MONTH_NAMES.map((_, index) => index)).map((month) => (
+            <Month
+              key={month}
+              year={year}
+              month={month}
+              plan={plan}
+              onToggle={toggleBooking}
+            />
+          ))}
+        </section>
+      </main>
+
+      <footer>
+        <span>Deine Planung wird in deinem Cloudflare-D1-Konto gespeichert.</span>
+        <span className="legend">
+          <span><i className="swatch vacation" />Urlaub</span>
+          <span><i className="swatch overtime" />Überstunden</span>
+          <span><i className="swatch holiday" />Feiertag</span>
+          <span><i className="swatch school" />Schulferien</span>
+        </span>
+      </footer>
+      <div className={`toast ${toast ? "visible" : ""}`} role="status" aria-live="polite">{toast}</div>
+    </>
+  );
+}
+
+function Segmented({
+  label,
+  value,
+  options,
+  onChange,
+  className = ""
+}: {
+  label: string;
+  value: string;
+  options: Array<[string, React.ReactNode]>;
+  onChange: (value: string) => void;
+  className?: string;
+}) {
+  return (
+    <div className={`segmented-control ${className}`} role="group" aria-label={label}>
+      {options.map(([option, content]) => (
+        <button key={option} type="button" className={value === option ? "active" : ""} onClick={() => onChange(option)}>
+          {content}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Month({
+  year,
+  month,
+  plan,
+  onToggle
+}: {
+  year: number;
+  month: number;
+  plan: PlanState;
+  onToggle: (key: string) => void;
+}) {
+  const firstDay = (new Date(year, month, 1).getDay() + 6) % 7;
+  const totalDays = new Date(year, month + 1, 0).getDate();
+  const cells: Array<number | null> = Array(firstDay).fill(null);
+  for (let day = 1; day <= totalDays; day += 1) cells.push(day);
+  while (cells.length % 7 !== 0) cells.push(null);
+
+  let workdays = 0;
+  for (let day = 1; day <= totalDays; day += 1) {
+    if (isBookable(year, month, day, plan.holidayRegion)) workdays += 1;
+  }
+  const planned = Object.keys(plan.bookings).filter((key) => {
+    const date = parseKey(key);
+    return date.getFullYear() === year && date.getMonth() === month;
+  }).length;
+
+  return (
+    <article className="month-card">
+      <header className="month-header">
+        <h2>{MONTH_NAMES[month]} {year}</h2>
+        <span>{planned} / {workdays} verplant</span>
+      </header>
+      <div className="calendar-body">
+        <div className="weekdays">{WEEKDAY_NAMES.map((day) => <span key={day}>{day}</span>)}</div>
+        <div className="days-grid">
+          {cells.map((day, index) => day === null ? (
+            <span className="day empty" aria-hidden="true" key={`empty-${index}`} />
+          ) : (
+            <Day key={day} year={year} month={month} day={day} plan={plan} onToggle={onToggle} />
+          ))}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function Day({
+  year,
+  month,
+  day,
+  plan,
+  onToggle
+}: {
+  year: number;
+  month: number;
+  day: number;
+  plan: PlanState;
+  onToggle: (key: string) => void;
+}) {
+  const key = dateKey(year, month, day);
+  const holiday = visibleHoliday(year, month, day, plan.holidayRegion);
+  const schoolVacation = visibleSchoolVacation(year, month, day, plan.schoolVacationRegion);
+  const weekday = new Date(year, month, day).getDay();
+  const weekend = weekday === 0 || weekday === 6;
+  const blocked = weekend || Boolean(holiday);
+  const booking = blocked ? undefined : plan.bookings[key];
+  const statuses: string[] = [];
+  const classNames = ["day"];
+
+  if (weekend) classNames.push("weekend");
+  if (holiday) {
+    classNames.push("holiday");
+    statuses.push(...holiday.names);
+  }
+  if (schoolVacation) {
+    classNames.push("school-vacation");
+    statuses.push(...schoolVacation.names.map((name) => `${name} · ${shortRegionLabel(schoolVacation.regions)}`));
+  }
+  if (booking === "vacation") {
+    classNames.push("booked-vacation");
+    statuses.push("Urlaub");
+  } else if (booking === "overtime") {
+    classNames.push("booked-overtime");
+    statuses.push(`Überstunden · ${hoursLabel(plan.dailyHours)}`);
+  }
+
+  const fullDate = new Date(year, month, day).toLocaleDateString("de-DE", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  });
+  const details = statuses.length ? `, ${statuses.join(", ")}` : "";
+  return (
+    <button
+      type="button"
+      className={classNames.join(" ")}
+      disabled={blocked}
+      onClick={() => onToggle(key)}
+      aria-label={`${fullDate}${details}`}
+      title={`${fullDate}${details}`}
+    >
+      <span className="day-number">{day}</span>
+      {holiday && <span className="day-marker" aria-hidden="true" />}
+      <span className="day-status">{statuses.join(" · ")}</span>
+    </button>
+  );
+}
+
+export function App() {
+  const session = authClient.useSession();
+
+  if (session.isPending) {
+    return <main className="loading-screen"><span className="loading-mark" />Urlaubsplaner wird geladen …</main>;
+  }
+  if (!session.data?.user) return <AuthScreen />;
+  return <Planner user={session.data.user} />;
+}

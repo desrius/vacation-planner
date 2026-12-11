@@ -1,0 +1,21 @@
+{
+  "name": "vacation-planner",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "build": "pnpm --filter @vacation-planner/web build",
+    "dev:web": "pnpm --filter @vacation-planner/web dev",
+    "dev:api": "pnpm exec wrangler dev --local",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm exec drizzle-kit generate",
+    "db:migrate": "pnpm exec wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "pnpm exec wrangler d1 migrations apply DB --remote",
+    "deploy": "pnpm run build && pnpm exec wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261209.1",
+    "drizzle-kit": "^0.31.8",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.54.0"
+  }
+}
