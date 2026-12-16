@@ -8,7 +8,9 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
-    "better-auth": "^1.4.9",
+    "@desrius/app-shell": "^0.1.0",
+    "@desrius/auth-client": "^0.1.0",
+    "@desrius/design-tokens": "^0.1.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3"
   },

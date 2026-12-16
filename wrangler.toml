@@ -3,6 +3,9 @@ main = "apps/api/src/index.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+[vars]
+AUTH_URL = "https://auth.imantas.de"
+
 [assets]
 directory = "./apps/web/dist"
 binding = "ASSETS"

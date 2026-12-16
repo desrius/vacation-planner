@@ -8,13 +8,14 @@ sowie Überstunden pro Benutzer und Kalenderjahr in Cloudflare D1.
 - pnpm Workspaces
 - React 19 + Vite
 - Hono auf Cloudflare Workers
-- Better Auth mit E-Mail/Passwort
+- Zentraler Better-Auth-Login unter `auth.imantas.de`
 - Drizzle ORM
 - Cloudflare D1
 - Cloudflare Workers Static Assets
 
-Frontend, Auth-Endpoints und API werden unter derselben Domain bereitgestellt. Dadurch bleiben
-Session-Cookies same-site und es ist keine CORS-Konfiguration erforderlich.
+Die App enthält keine Auth-Datenbanklogik mehr. Das Frontend liest die zentrale Better-Auth-Session
+mit dem host-only Cookie auf `auth.imantas.de`, tauscht sie gegen ein kurzlebiges JWT und sendet
+dieses an die Planner-API. Die Planner-API prüft Signatur, Issuer, Audience und Ablauf über JWKS.
 
 ## Designrichtlinien
 
@@ -31,31 +32,25 @@ Session-Cookies same-site und es ist keine CORS-Konfiguration erforderlich.
 Voraussetzungen: Node.js 22 oder neuer und pnpm.
 
 ```bash
+export NODE_AUTH_TOKEN=github_personal_access_token # GitHub Token mit read:packages
 pnpm install
 cp .dev.vars.example .dev.vars
 pnpm db:migrate
 ```
 
-Setze in `.dev.vars` einen zufälligen Wert mit mindestens 32 Zeichen für
-`BETTER_AUTH_SECRET`.
+Die gemeinsam genutzten `@desrius/*`-Pakete kommen aus GitHub Packages; alle Drittanbieter-Pakete
+bleiben im normalen npm-Registry. Das Token darf nicht committed werden.
 
-`BETTER_AUTH_URL` ist lokal nicht erforderlich und sollte dort entfernt werden, damit
-Passwort-Reset-Links denselben lokalen Origin wie die aktuell geöffnete Anwendung verwenden.
-In Produktion kann die Variable für eine feste Custom Domain gesetzt werden.
+Für lokale Auth-Entwicklung muss zusätzlich der Service aus `imantas-platform/services/auth`
+unter `http://localhost:8788` laufen. `VITE_AUTH_URL=http://localhost:8788` aktiviert ihn im
+Frontend. In Produktion ist kein Secret für die Planner-App erforderlich; Auth-Secrets liegen
+ausschließlich im zentralen Auth-Service.
 
-Für „Passwort vergessen“ sind zusätzlich ein Resend-API-Schlüssel und eine verifizierte
-Absenderadresse erforderlich:
-
-```env
-RESEND_API_KEY=re_...
-RESET_EMAIL_FROM=Urlaubsplaner <noreply@example.com>
-```
-
-In Produktion werden diese Werte als verschlüsselte Worker-Secrets gesetzt. Ohne sie bleibt
-der Ablauf sichtbar, meldet aber nachvollziehbar, dass der E-Mail-Dienst nicht konfiguriert ist.
-
-Die E-Mail enthält direkt die öffentliche Frontend-URL (`/reset-password?token=…`). Der
-Benutzer wird deshalb nicht zuerst zu einem Better-Auth-API-Endpunkt gesendet.
+Vor dem öffentlichen Start werden die vorhandenen `user`- und `account`-Datensätze aus der
+Planner-Datenbank in den Auth-Dienst übertragen. Dadurch bleibt die vorhandene Better-Auth-User-ID
+und der Passwort-Hash erhalten. Beim ersten zentralen Login wird diese identische User-ID sicher
+an den lokalen Benutzer angehängt. Eine bloße E-Mail-Übereinstimmung reicht nicht aus.
+Neue Benutzer erhalten direkt die Plattform-ID als lokalen Primärschlüssel.
 
 Starte API und Frontend in zwei Terminals:
 
@@ -94,55 +89,31 @@ pnpm build
    Die ausgegebene `database_id` in [wrangler.toml](wrangler.toml) eintragen. Die ID ist
    kein Geheimnis und darf im öffentlichen Repository liegen.
 
-3. Das Better-Auth-Geheimnis als Worker-Secret in Cloudflare setzen:
-
-   ```bash
-   pnpm exec wrangler secret put BETTER_AUTH_SECRET
-   ```
-
-   Alternativ im Cloudflare-Dashboard unter **Workers & Pages → vacation-planner →
-   Settings → Variables and Secrets** ein verschlüsseltes Secret namens
-   `BETTER_AUTH_SECRET` als **Secret** anlegen. Nicht als normale Variable und nicht in
-   `wrangler.toml` oder eine GitHub-Variable eintragen.
-
-   Dafür einen zufälligen Wert mit mindestens 32 Zeichen verwenden, zum Beispiel:
-
-   ```bash
-   openssl rand -base64 32
-   ```
-
-4. Die E-Mail-Zustellung für die Passwortzurücksetzung als Secrets konfigurieren:
-
-   ```bash
-   pnpm exec wrangler secret put RESEND_API_KEY
-   pnpm exec wrangler secret put RESET_EMAIL_FROM
-   ```
-
-   `RESET_EMAIL_FROM` muss eine bei Resend verifizierte Absenderadresse verwenden.
-
-5. Migrationen auf die Remote-Datenbank anwenden:
+3. Migrationen auf die Remote-Datenbank anwenden:
 
    ```bash
    pnpm db:migrate:remote
    ```
 
-6. Den Worker einmalig lokal deployen oder in Cloudflare Workers Builds mit dem
+   Die neue Migration `0001_platform_user_id.sql` muss vor dem ersten Login über den zentralen
+   Dienst angewendet werden.
+
+4. Den Worker einmalig lokal deployen oder in Cloudflare Workers Builds mit dem
    GitHub-Repository verbinden:
 
    ```bash
-   pnpm deploy
+   pnpm run deploy
    ```
 
 Für Workers Builds lauten die Standardbefehle:
 
-- Install: `pnpm install --frozen-lockfile`
+- Install: `pnpm install`
 - Build: `pnpm build`
 - Deploy: `pnpm exec wrangler deploy`
 
 Der Worker liefert sowohl die React-Dateien als auch die API aus. Ein separates
-Pages-Projekt ist nicht nötig. `BETTER_AUTH_URL` kann in Produktion optional als Worker-Variable
-gesetzt werden, wenn eine feste Custom Domain verwendet werden soll; ohne sie wird die
-Ursprungs-Domain des Requests verwendet.
+Pages-Projekt ist nicht nötig. `AUTH_URL` zeigt auf den zentralen Auth-Service und muss öffentlich
+erreichbar sein.
 
 ## Schema ändern
 

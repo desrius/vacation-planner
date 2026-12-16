@@ -6,11 +6,10 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
-    "@better-auth/drizzle-adapter": "^1.4.9",
     "@vacation-planner/database": "workspace:*",
-    "better-auth": "^1.4.9",
     "drizzle-orm": "^0.45.1",
-    "hono": "^4.11.1"
+    "hono": "^4.11.1",
+    "jose": "^6.1.0"
   },
   "devDependencies": {
     "typescript": "^5.9.3"

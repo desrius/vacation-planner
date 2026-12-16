@@ -1,29 +1,83 @@
-import { schema, vacationPlan, type VacationPlanState } from "@vacation-planner/database";
+import { schema, user as plannerUser, vacationPlan, type VacationPlanState } from "@vacation-planner/database";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono, type Context } from "hono";
-import { createAuth, type Bindings } from "./auth";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 
 type Variables = {
-  auth: ReturnType<typeof createAuth>;
+  user: AuthenticatedUser;
+};
+
+type Bindings = {
+  DB: D1Database;
+  ASSETS: Fetcher;
+  AUTH_URL: string;
+};
+
+type AuthenticatedUser = {
+  id: string;
+  name: string;
+  email: string;
 };
 
 const YEARS = [2027, 2028, 2029, 2030];
 type AppEnv = { Bindings: Bindings; Variables: Variables };
 const app = new Hono<AppEnv>();
-
-app.use("*", async (c, next) => {
-  const url = new URL(c.req.url);
-  c.set("auth", createAuth(c.env, url.origin));
-  await next();
-});
-
-app.on(["GET", "POST"], "/api/auth/*", (c) => c.get("auth").handler(c.req.raw));
+const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
 async function requireUser(c: Context<AppEnv>) {
-  const session = await c.get("auth").api.getSession({ headers: c.req.raw.headers });
-  if (!session) return null;
-  return session.user;
+  const authorization = c.req.header("authorization");
+  if (!authorization?.startsWith("Bearer ")) return null;
+  const issuer = c.env.AUTH_URL.replace(/\/+$/, "");
+  const jwks = jwksCache.get(issuer) ?? createRemoteJWKSet(new URL(`${issuer}/api/auth/jwks`));
+  jwksCache.set(issuer, jwks);
+
+  try {
+    const { payload } = await jwtVerify(authorization.slice("Bearer ".length), jwks, {
+      issuer,
+      audience: issuer,
+      clockTolerance: 30
+    });
+    if (
+      typeof payload.sub !== "string" ||
+      typeof payload.name !== "string" ||
+      typeof payload.email !== "string"
+    ) return null;
+
+    const db = drizzle(c.env.DB, { schema });
+    const [mappedUser] = await db
+      .select()
+      .from(plannerUser)
+      .where(eq(plannerUser.platformUserId, payload.sub))
+      .limit(1);
+    if (mappedUser) return mappedUser;
+
+    const [legacyUser] = await db
+      .select()
+      .from(plannerUser)
+      .where(eq(plannerUser.id, payload.sub))
+      .limit(1);
+    if (legacyUser && legacyUser.email === payload.email) {
+      await db
+        .update(plannerUser)
+        .set({ platformUserId: payload.sub })
+        .where(eq(plannerUser.id, legacyUser.id));
+      return { ...legacyUser, platformUserId: payload.sub };
+    }
+
+    await db.insert(plannerUser).values({
+      id: payload.sub,
+      platformUserId: payload.sub,
+      email: payload.email,
+      name: payload.name,
+      emailVerified: payload.emailVerified === true,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    return { id: payload.sub, name: payload.name, email: payload.email };
+  } catch {
+    return null;
+  }
 }
 
 function validPlan(value: unknown, year: number): value is VacationPlanState {

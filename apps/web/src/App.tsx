@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { authClient } from "./auth-client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { authClient, useSession } from "./auth-client";
+import { AppShell } from "@desrius/app-shell";
 import {
   dateKey,
   dayLabel,
@@ -23,204 +24,6 @@ import {
 } from "./calendar";
 
 type SaveStatus = "loading" | "saved" | "saving" | "error";
-type AuthMode = "login" | "register" | "forgot" | "reset" | "reset-complete";
-
-async function authRequest(path: string, body: Record<string, string>) {
-  const response = await fetch(`/api/auth/${path}`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
-  const payload = await response.json().catch(() => ({})) as { message?: string };
-  if (!response.ok) {
-    throw new Error(payload.message || "Die Anfrage konnte nicht abgeschlossen werden.");
-  }
-  return payload;
-}
-
-function AuthScreen() {
-  const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
-  const resetToken = initialParams.get("token") || "";
-  const [mode, setMode] = useState<AuthMode>(
-    window.location.pathname === "/reset-password" || resetToken
-      ? "reset"
-      : "login"
-  );
-  const [error, setError] = useState(
-    initialParams.get("error") ? "Der Link ist ungültig oder abgelaufen. Fordere bitte einen neuen an." : ""
-  );
-  const [requestSent, setRequestSent] = useState(false);
-  const [pending, setPending] = useState(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    setPending(true);
-    const form = new FormData(event.currentTarget);
-    try {
-      if (mode === "forgot") {
-        await authRequest("request-password-reset", {
-          email: String(form.get("email"))
-        });
-        setRequestSent(true);
-      } else if (mode === "reset") {
-        const newPassword = String(form.get("password"));
-        if (newPassword !== String(form.get("confirmPassword"))) {
-          throw new Error("Die Passwörter stimmen nicht überein.");
-        }
-        if (!resetToken) throw new Error("Der Link zum Zurücksetzen ist ungültig.");
-        await authRequest("reset-password", { token: resetToken, newPassword });
-        window.history.replaceState(null, "", "/");
-        setMode("reset-complete");
-      } else {
-        const email = String(form.get("email"));
-        const password = String(form.get("password"));
-        const result =
-          mode === "login"
-            ? await authClient.signIn.email({ email, password })
-            : await authClient.signUp.email({ email, password, name: String(form.get("name")) });
-        if (result.error) throw new Error(result.error.message || "Anmeldung fehlgeschlagen.");
-      }
-    } catch (requestError) {
-      const message = requestError instanceof Error ? requestError.message : "Die Anfrage ist fehlgeschlagen.";
-      setError(
-        message.includes("could not be sent") || message.includes("not configured")
-          ? "Der E-Mail-Dienst für die Passwortzurücksetzung ist derzeit nicht verfügbar."
-          : message
-      );
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <main className="auth-shell">
-      <section className="auth-intro" aria-label="Urlaubsplaner">
-        <div className="auth-brand">
-          <span className="brand-mark" aria-hidden="true">U</span>
-          <span>Urlaubsplaner</span>
-        </div>
-        <div className="auth-orb auth-orb-green" aria-hidden="true" />
-        <div className="auth-orb auth-orb-orange" aria-hidden="true" />
-        <div className="auth-hero-copy">
-          <p className="eyebrow">Dein persönlicher Jahresplan</p>
-          <h1>Mehr Freiheit.<br />Einfach geplant.</h1>
-          <p>
-            Urlaubstage, Überstunden und Feiertage an einem ruhigen Ort –
-            für 2027 bis 2030.
-          </p>
-          <div className="auth-highlights">
-            <span>✓ Automatisch gespeichert</span>
-            <span>✓ Sicher nur für dich</span>
-          </div>
-        </div>
-      </section>
-      <section className="auth-card" aria-labelledby="auth-title">
-        <p className="eyebrow">
-          {mode === "forgot" ? "Passwort vergessen" : mode === "reset" ? "Sicher zurücksetzen" : mode === "reset-complete" ? "Alles erledigt" : mode === "login" ? "Willkommen zurück" : "Kostenloses Konto"}
-        </p>
-        <h2 id="auth-title">
-          {mode === "forgot" ? "Link anfordern" : mode === "reset" ? "Neues Passwort" : mode === "reset-complete" ? "Passwort geändert" : mode === "login" ? "Anmelden" : "Konto erstellen"}
-        </h2>
-        {(mode === "login" || mode === "register") && (
-          <div className="auth-tabs" role="group" aria-label="Anmeldeoption">
-            <button className={mode === "login" ? "active" : ""} type="button" onClick={() => { setMode("login"); setError(""); }}>
-              Anmelden
-            </button>
-            <button
-              className={mode === "register" ? "active" : ""}
-              type="button"
-              onClick={() => { setMode("register"); setError(""); }}
-            >
-              Registrieren
-            </button>
-          </div>
-        )}
-
-        {mode === "reset-complete" ? (
-          <div className="auth-success" role="status">
-            <span aria-hidden="true">✓</span>
-            <p>Dein neues Passwort wurde gespeichert. Du kannst dich jetzt anmelden.</p>
-            <button className="button primary auth-submit" type="button" onClick={() => setMode("login")}>
-              Zur Anmeldung
-            </button>
-          </div>
-        ) : mode === "forgot" && requestSent ? (
-          <div className="auth-success" role="status">
-            <span aria-hidden="true">✓</span>
-            <p>Falls ein Konto mit dieser E-Mail existiert, ist ein Link zum Zurücksetzen unterwegs.</p>
-            <button className="button secondary auth-submit" type="button" onClick={() => { setRequestSent(false); setMode("login"); }}>
-              Zurück zur Anmeldung
-            </button>
-          </div>
-        ) : (
-          <form onSubmit={submit}>
-          {mode === "register" && (
-            <label>
-              <span>Name</span>
-              <input name="name" autoComplete="name" required maxLength={100} placeholder="Dein Name" />
-            </label>
-          )}
-          {mode !== "reset" && (
-            <label>
-              <span>E-Mail</span>
-              <input name="email" type="email" autoComplete="email" required placeholder="du@example.de" />
-            </label>
-          )}
-          {mode !== "forgot" && (
-            <>
-              <label>
-                <span>{mode === "reset" ? "Neues Passwort" : "Passwort"}</span>
-                <input
-                  name="password"
-                  type="password"
-                  autoComplete={mode === "login" ? "current-password" : "new-password"}
-                  required
-                  minLength={10}
-                  placeholder="Mindestens 10 Zeichen"
-                />
-              </label>
-              {mode === "reset" && (
-                <label>
-                  <span>Passwort bestätigen</span>
-                  <input
-                    name="confirmPassword"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    minLength={10}
-                    placeholder="Passwort wiederholen"
-                  />
-                </label>
-              )}
-            </>
-          )}
-          {mode === "login" && (
-            <button className="auth-link" type="button" onClick={() => { setMode("forgot"); setError(""); }}>
-              Passwort vergessen?
-            </button>
-          )}
-          {mode === "reset" && !resetToken && (
-            <p className="form-error" role="alert">Dieser Link ist unvollständig. Fordere bitte einen neuen an.</p>
-          )}
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="button primary auth-submit" disabled={pending || (mode === "reset" && !resetToken)}>
-            {pending ? "Bitte warten …" : mode === "forgot" ? "Link senden" : mode === "reset" ? "Passwort speichern" : mode === "login" ? "Anmelden" : "Konto erstellen"}
-          </button>
-          {(mode === "forgot" || mode === "reset") && (
-            <button className="auth-link auth-back" type="button" onClick={() => { setMode("login"); setError(""); window.history.replaceState(null, "", "/"); }}>
-              Zurück zur Anmeldung
-            </button>
-          )}
-          </form>
-        )}
-        <p className="auth-note">Deine Planung wird automatisch deinem Konto zugeordnet.</p>
-      </section>
-    </main>
-  );
-}
-
 type PlannerProps = {
   user: { name: string; email: string };
 };
@@ -246,7 +49,7 @@ function Planner({ user }: PlannerProps) {
     let cancelled = false;
     loadedYear.current = null;
     setSaveStatus("loading");
-    fetch(`/api/plans/${year}`, { credentials: "same-origin" })
+    authClient.authenticatedFetch(`/api/plans/${year}`)
       .then(async (response) => {
         if (!response.ok) throw new Error("Plan konnte nicht geladen werden.");
         return response.json() as Promise<{ plan: PlanState | null }>;
@@ -281,9 +84,8 @@ function Planner({ user }: PlannerProps) {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     setSaveStatus("saving");
     saveTimer.current = setTimeout(() => {
-      fetch(`/api/plans/${year}`, {
+      authClient.authenticatedFetch(`/api/plans/${year}`, {
         method: "PUT",
-        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(plan)
       })
@@ -405,6 +207,7 @@ function Planner({ user }: PlannerProps) {
 
   async function signOut() {
     await authClient.signOut();
+    window.location.assign(authClient.loginUrl());
   }
 
   const regionNames = { nrw: "NRW", nds: "Niedersachsen", both: "NRW + Niedersachsen" };
@@ -426,7 +229,24 @@ function Planner({ user }: PlannerProps) {
   );
 
   return (
-    <>
+    <AppShell
+      appId="vacation"
+      appName="Urlaubsplaner"
+      accountName={user.name}
+      accountAction={
+        <details className="account-menu">
+          <summary aria-label="Konto und Aktionen">
+            <span className="account-avatar" aria-hidden="true">{user.name.trim().charAt(0).toUpperCase()}</span>
+            <span aria-hidden="true">▾</span>
+          </summary>
+          <div className="account-popover">
+            <div className="account-copy"><strong>{user.name}</strong><span>{user.email}</span></div>
+            <button className="button secondary" type="button" onClick={resetYear}>Jahr zurücksetzen</button>
+            <button className="button ghost" type="button" onClick={() => void signOut()}>Abmelden</button>
+          </div>
+        </details>
+      }
+    >
       <header className="app-header">
         <div className="header-brand">
           <p className="eyebrow">{year} · {regionNames[plan.holidayRegion]}</p>
@@ -442,18 +262,6 @@ function Planner({ user }: PlannerProps) {
             <span aria-hidden="true" />
             <span className="save-status-text">{statusText}</span>
           </span>
-          <details className="account-menu">
-            <summary aria-label="Konto und Aktionen">
-              <span className="account-avatar" aria-hidden="true">{user.name.trim().charAt(0).toUpperCase()}</span>
-              <span className="account-summary">Konto</span>
-              <span aria-hidden="true">▾</span>
-            </summary>
-            <div className="account-popover">
-              <div className="account-copy"><strong>{user.name}</strong><span>{user.email}</span></div>
-              <button className="button secondary" type="button" onClick={resetYear}>Jahr zurücksetzen</button>
-              <button className="button ghost" type="button" onClick={signOut}>Abmelden</button>
-            </div>
-          </details>
         </div>
       </header>
 
@@ -633,7 +441,7 @@ function Planner({ user }: PlannerProps) {
           onClose={() => setSelectedDay(null)}
         />
       )}
-    </>
+    </AppShell>
   );
 }
 
@@ -1005,11 +813,19 @@ function DayActionSheet({
 }
 
 export function App() {
-  const session = authClient.useSession();
+  const session = useSession();
+
+  useEffect(() => {
+    if (!session.isPending && !session.data?.user) {
+      window.location.replace(authClient.loginUrl());
+    }
+  }, [session.data?.user, session.isPending]);
 
   if (session.isPending) {
     return <main className="loading-screen"><span className="loading-mark" />Urlaubsplaner wird geladen …</main>;
   }
-  if (!session.data?.user) return <AuthScreen />;
+  if (!session.data?.user) {
+    return <main className="loading-screen">Weiterleitung zur Anmeldung …</main>;
+  }
   return <Planner user={session.data.user} />;
 }
