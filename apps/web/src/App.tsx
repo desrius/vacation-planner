@@ -1172,13 +1172,21 @@ export function App() {
   const session = useSession();
 
   useEffect(() => {
-    if (!session.isPending && !session.data?.user) {
+    if (!session.isPending && !session.error && !session.data?.user) {
       window.location.replace(authClient.loginUrl());
     }
-  }, [session.data?.user, session.isPending]);
+  }, [session.data?.user, session.isPending, session.error]);
 
-  if (session.isPending) {
+  if (session.isPending || (!session.data?.user && !session.error)) {
     return <main className="loading-screen"><span className="loading-mark" />Urlaubsplaner wird geladen …</main>;
+  }
+  if (session.error) {
+    return (
+      <main className="loading-screen">
+        <span>Das IMANTAS-Konto konnte nicht geprüft werden.</span>
+        <button className="button secondary" onClick={() => window.location.reload()}>Erneut versuchen</button>
+      </main>
+    );
   }
   if (!session.data?.user) {
     return <main className="loading-screen">Weiterleitung zur Anmeldung …</main>;

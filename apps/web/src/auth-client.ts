@@ -7,9 +7,10 @@ const authUrl = (import.meta.env.VITE_AUTH_URL as string | undefined)?.replace(/
 export const authClient = createAuthClient(authUrl);
 
 export function useSession() {
-  const [state, setState] = useState<{ data: AuthSession | null; isPending: boolean }>({
+  const [state, setState] = useState<{ data: AuthSession | null; isPending: boolean; error: boolean }>({
     data: null,
-    isPending: true
+    isPending: true,
+    error: false
   });
 
   useEffect(() => {
@@ -17,9 +18,9 @@ export function useSession() {
     const load = async () => {
       try {
         const data = await authClient.session();
-        if (active) setState({ data, isPending: false });
+        if (active) setState({ data, isPending: false, error: false });
       } catch {
-        if (active) setState({ data: null, isPending: false });
+        if (active) setState({ data: null, isPending: false, error: true });
       }
     };
     void load();
