@@ -126,3 +126,30 @@ pnpm db:generate
 pnpm db:migrate
 pnpm db:migrate:remote
 ```
+
+## Gemeinsame Kalender
+
+Die Kollaborationsentscheidungen, Berechtigungen, Konfliktstrategie und bewussten Grenzen sind in
+[SHARED_CALENDARS.md](SHARED_CALENDARS.md) dokumentiert.
+
+Rollout für die gemeinsame-Kalender-Funktion:
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm build
+pnpm db:migrate:remote
+pnpm run deploy
+```
+
+Die Remote-Migration muss vor dem Deploy ausgeführt werden, damit die neue API keine fehlenden
+Tabellen vorfindet. Danach:
+
+1. Im Planner **Kalender verwalten** öffnen.
+2. Einen gemeinsamen Kalender erstellen.
+3. Eine Person per E-Mail als `Bearbeiten` oder `Nur ansehen` einladen.
+4. Die Person meldet sich mit genau dieser E-Mail-Adresse an und nimmt die Einladung im selben
+   Dialog an.
+
+Bei einer parallelen Änderung zeigt die Anwendung bewusst einen Konflikt und bietet **Neu laden**
+an, statt die neuere Version still zu überschreiben.

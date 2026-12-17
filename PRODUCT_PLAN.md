@@ -167,12 +167,12 @@ Suggested statuses:
 
 **Goal:** Allow a small group to coordinate availability.
 
-- [ ] Create a family or group with a name.
-- [ ] Invite members by email or invitation link.
-- [ ] Define member, administrator, and owner permissions.
+- [x] Create a family or group with a name.
+- [x] Invite members by email or invitation link.
+- [x] Define viewer, editor, and owner permissions.
 - [ ] Allow members to leave a group.
 - [ ] Allow owners to revoke invitations and remove members.
-- [ ] Keep a user's personal calendar private unless explicitly connected.
+- [x] Keep a user's personal calendar private; it is never implicitly shared.
 
 **Acceptance criteria**
 

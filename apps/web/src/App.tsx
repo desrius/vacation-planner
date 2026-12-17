@@ -15,6 +15,10 @@ import {
   visibleSchoolVacation,
   WEEKDAY_NAMES,
   YEARS,
+  type CalendarChange,
+  type CalendarInvitation,
+  type CalendarMember,
+  type CalendarSummary,
   type CalendarView,
   type BookingType,
   type BookingDuration,
@@ -23,7 +27,7 @@ import {
   type Region
 } from "./calendar";
 
-type SaveStatus = "loading" | "saved" | "saving" | "error";
+type SaveStatus = "loading" | "saved" | "saving" | "error" | "conflict";
 type PlannerProps = {
   user: { name: string; email: string };
 };
@@ -31,13 +35,24 @@ type PlannerProps = {
 function Planner({ user }: PlannerProps) {
   const [year, setYear] = useState<number>(YEARS[0]);
   const [plan, setPlan] = useState<PlanState>(defaultPlan);
+  const [calendars, setCalendars] = useState<CalendarSummary[]>([]);
+  const [selectedCalendarId, setSelectedCalendarId] = useState<string | null>(null);
+  const [invitations, setInvitations] = useState<CalendarInvitation[]>([]);
+  const [calendarManagerOpen, setCalendarManagerOpen] = useState(false);
+  const [newCalendarName, setNewCalendarName] = useState("");
+  const [changes, setChanges] = useState<CalendarChange[]>([]);
+  const [updatedBy, setUpdatedBy] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("loading");
   const [toast, setToast] = useState("");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const loadedYear = useRef<number | null>(null);
+  const loadedCalendarYear = useRef<string | null>(null);
+  const activeCalendarYear = useRef<string | null>(null);
+  const skipNextSave = useRef<string | null>(null);
+  const revision = useRef(0);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  activeCalendarYear.current = selectedCalendarId ? `${selectedCalendarId}:${year}` : null;
 
   function showToast(message: string) {
     setToast(message);
@@ -45,52 +60,107 @@ function Planner({ user }: PlannerProps) {
     toastTimer.current = setTimeout(() => setToast(""), 2200);
   }
 
+  async function loadCalendars(preferredId?: string) {
+    setSaveStatus("loading");
+    const response = await authClient.authenticatedFetch("/api/calendars");
+    if (!response.ok) throw new Error("Kalender konnten nicht geladen werden.");
+    const result = await response.json() as {
+      calendars: CalendarSummary[];
+      invitations: CalendarInvitation[];
+    };
+    setCalendars(result.calendars);
+    setInvitations(result.invitations);
+    setSelectedCalendarId((current) => {
+      const next = preferredId ?? current;
+      return result.calendars.some((calendar) => calendar.id === next)
+        ? next
+        : result.calendars[0]?.id ?? null;
+    });
+  }
+
+  async function loadPlan() {
+    if (!selectedCalendarId) return;
+    const key = `${selectedCalendarId}:${year}`;
+    loadedCalendarYear.current = null;
+    setSaveStatus("loading");
+    const response = await authClient.authenticatedFetch(`/api/calendars/${selectedCalendarId}/years/${year}`);
+    if (!response.ok) throw new Error("Plan konnte nicht geladen werden.");
+    const saved = await response.json() as {
+      plan: PlanState | null;
+      revision: number;
+      updatedBy: string | null;
+      changes: CalendarChange[];
+    };
+    if (activeCalendarYear.current !== key) return;
+    setPlan(
+      saved.plan
+        ? {
+            ...defaultPlan(),
+            ...saved.plan,
+            bookingDuration: saved.plan.bookingDuration === 0.5 ? 0.5 : 1,
+            notes: saved.plan.notes ?? {}
+          }
+        : defaultPlan()
+    );
+    revision.current = saved.revision;
+    setUpdatedBy(saved.updatedBy);
+    setChanges(saved.changes);
+    skipNextSave.current = key;
+    loadedCalendarYear.current = key;
+    setSaveStatus("saved");
+  }
+
+  useEffect(() => {
+    let active = true;
+    loadCalendars().catch(() => {
+      if (active) setSaveStatus("error");
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    loadedYear.current = null;
-    setSaveStatus("loading");
-    authClient.authenticatedFetch(`/api/plans/${year}`)
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Plan konnte nicht geladen werden.");
-        return response.json() as Promise<{ plan: PlanState | null }>;
-      })
-      .then(({ plan: savedPlan }) => {
-        if (cancelled) return;
-        setPlan(
-          savedPlan
-            ? {
-                ...defaultPlan(),
-                ...savedPlan,
-                bookingDuration: savedPlan.bookingDuration === 0.5 ? 0.5 : 1,
-                notes: savedPlan.notes ?? {}
-              }
-            : defaultPlan()
-        );
-        loadedYear.current = year;
-        setSaveStatus("saved");
-      })
-      .catch(() => {
+    if (selectedCalendarId) {
+      void loadPlan().catch(() => {
         if (cancelled) return;
         setPlan(defaultPlan());
         setSaveStatus("error");
       });
+    }
     return () => {
       cancelled = true;
     };
-  }, [year]);
+  }, [selectedCalendarId, year]);
 
   useEffect(() => {
-    if (loadedYear.current !== year) return;
+    const key = selectedCalendarId ? `${selectedCalendarId}:${year}` : null;
+    if (!key || loadedCalendarYear.current !== key) return;
+    if (skipNextSave.current === key) {
+      skipNextSave.current = null;
+      return;
+    }
     if (saveTimer.current) clearTimeout(saveTimer.current);
     setSaveStatus("saving");
     saveTimer.current = setTimeout(() => {
-      authClient.authenticatedFetch(`/api/plans/${year}`, {
+      const baseRevision = revision.current;
+      authClient.authenticatedFetch(`/api/calendars/${selectedCalendarId}/years/${year}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(plan)
+        body: JSON.stringify({ plan, revision: baseRevision })
       })
-        .then((response) => {
-          if (!response.ok) throw new Error("Speichern fehlgeschlagen.");
+        .then(async (response) => {
+          const result = await response.json() as { revision?: number; updatedBy?: string; error?: string };
+          if (activeCalendarYear.current !== key) return;
+          if (response.status === 409) {
+            setSaveStatus("conflict");
+            showToast("Jemand hat diesen Kalender geändert. Lade die aktuelle Version.");
+            return;
+          }
+          if (!response.ok || typeof result.revision !== "number") throw new Error(result.error ?? "Speichern fehlgeschlagen.");
+          revision.current = result.revision;
+          setUpdatedBy(result.updatedBy ?? user.name);
           setSaveStatus("saved");
         })
         .catch(() => setSaveStatus("error"));
@@ -98,7 +168,10 @@ function Planner({ user }: PlannerProps) {
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
-  }, [plan, year]);
+  }, [plan, selectedCalendarId, year, user.name]);
+
+  const selectedCalendar = calendars.find((calendar) => calendar.id === selectedCalendarId) ?? null;
+  const readOnly = selectedCalendar?.role === "viewer";
 
   const summary = useMemo(() => {
     const entries = Object.entries(plan.bookings).filter(([key]) => {
@@ -130,10 +203,12 @@ function Planner({ user }: PlannerProps) {
   }, [plan, year]);
 
   function update<K extends keyof PlanState>(key: K, value: PlanState[K]) {
+    if (readOnly) return;
     setPlan((current) => ({ ...current, [key]: value }));
   }
 
   function toggleBooking(key: string) {
+    if (readOnly) return;
     const date = parseKey(key);
     if (!isBookable(year, date.getMonth(), date.getDate(), plan.holidayRegion)) return;
     setPlan((current) => {
@@ -161,6 +236,7 @@ function Planner({ user }: PlannerProps) {
   }
 
   function bookDay(key: string, type: BookingType | null) {
+    if (readOnly) return;
     const date = parseKey(key);
     if (!isBookable(year, date.getMonth(), date.getDate(), plan.holidayRegion)) return;
     setPlan((current) => {
@@ -182,6 +258,7 @@ function Planner({ user }: PlannerProps) {
   }
 
   function saveDayNote(key: string, note: DayNote) {
+    if (readOnly) return;
     setPlan((current) => {
       const notes = { ...(current.notes ?? {}) };
       if (!note.title.trim() && !note.text.trim()) {
@@ -200,6 +277,7 @@ function Planner({ user }: PlannerProps) {
   }
 
   function resetYear() {
+    if (readOnly) return;
     if (!window.confirm(`Alle Eintragungen und Kontodaten für ${year} löschen?`)) return;
     setPlan(defaultPlan());
     showToast(`Urlaubsplaner ${year} zurückgesetzt`);
@@ -210,6 +288,37 @@ function Planner({ user }: PlannerProps) {
     window.location.assign(authClient.loginUrl());
   }
 
+  async function createCalendar() {
+    const name = newCalendarName.trim();
+    if (!name) return;
+    const response = await authClient.authenticatedFetch("/api/calendars", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name })
+    });
+    const result = await response.json() as { calendar?: CalendarSummary; error?: string };
+    if (!response.ok || !result.calendar) {
+      showToast(result.error ?? "Kalender konnte nicht erstellt werden.");
+      return;
+    }
+    setNewCalendarName("");
+    await loadCalendars(result.calendar.id);
+    showToast("Kalender erstellt");
+  }
+
+  async function acceptInvitation(invitationId: string) {
+    const response = await authClient.authenticatedFetch(`/api/invitations/${invitationId}/accept`, {
+      method: "POST"
+    });
+    const result = await response.json() as { calendarId?: string; error?: string };
+    if (!response.ok || !result.calendarId) {
+      showToast(result.error ?? "Einladung konnte nicht angenommen werden.");
+      return;
+    }
+    await loadCalendars(result.calendarId);
+    showToast("Kalender hinzugefügt");
+  }
+
   const regionNames = { nrw: "NRW", nds: "Niedersachsen", both: "NRW + Niedersachsen" };
   const statusText =
     saveStatus === "saved"
@@ -218,7 +327,9 @@ function Planner({ user }: PlannerProps) {
         ? "Wird gespeichert …"
         : saveStatus === "loading"
           ? "Wird geladen …"
-          : "Speichern fehlgeschlagen";
+          : saveStatus === "conflict"
+            ? "Kalender wurde parallel geändert"
+            : "Speichern fehlgeschlagen";
   const bookedMonths = useMemo(
     () => new Set(
       [...new Set([...Object.keys(plan.bookings), ...Object.keys(plan.notes ?? {})])]
@@ -241,7 +352,7 @@ function Planner({ user }: PlannerProps) {
           </summary>
           <div className="account-popover">
             <div className="account-copy"><strong>{user.name}</strong><span>{user.email}</span></div>
-            <button className="button secondary" type="button" onClick={resetYear}>Jahr zurücksetzen</button>
+            <button className="button secondary" type="button" disabled={readOnly} onClick={resetYear}>Jahr zurücksetzen</button>
             <button className="button ghost" type="button" onClick={() => void signOut()}>Abmelden</button>
           </div>
         </details>
@@ -255,18 +366,52 @@ function Planner({ user }: PlannerProps) {
         </div>
         <div className="account-area">
           <span
-            className={`save-status ${saveStatus === "error" ? "error" : ""}`}
+            className={`save-status ${saveStatus === "error" || saveStatus === "conflict" ? "error" : ""}`}
             role="status"
             title={statusText}
           >
             <span aria-hidden="true" />
             <span className="save-status-text">{statusText}</span>
           </span>
+          {saveStatus === "conflict" && (
+            <button
+              className="button ghost reload-button"
+              type="button"
+              onClick={() => void loadPlan().catch(() => showToast("Aktueller Kalender konnte nicht geladen werden."))}
+            >
+              Neu laden
+            </button>
+          )}
         </div>
       </header>
 
       <main>
-        <section className={`control-panel settings-panel ${settingsOpen ? "open" : ""}`} aria-label="Einstellungen">
+        <section className="calendar-picker-panel" aria-label="Kalender auswählen">
+          <label>
+            <span>Aktiver Kalender</span>
+            <select
+              value={selectedCalendarId ?? ""}
+              disabled={!calendars.length}
+              onChange={(event) => setSelectedCalendarId(event.target.value)}
+            >
+              {calendars.map((calendar) => (
+                <option key={calendar.id} value={calendar.id}>
+                  {calendar.name}{calendar.role === "viewer" ? " · nur ansehen" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="button secondary" type="button" onClick={() => setCalendarManagerOpen(true)}>
+            Kalender verwalten
+            {invitations.length > 0 && <span className="invitation-count">{invitations.length}</span>}
+          </button>
+          <p className="calendar-access">
+            {selectedCalendar?.personal
+              ? "Privat · nur du kannst diesen Kalender sehen"
+              : `${readOnly ? "Nur ansehen" : "Gemeinsamer Kalender"}${updatedBy ? ` · zuletzt geändert von ${updatedBy}` : ""}`}
+          </p>
+        </section>
+        <section className={`control-panel settings-panel ${settingsOpen ? "open" : ""}${readOnly ? " readonly" : ""}`} aria-label="Einstellungen">
           <button
             className="settings-toggle"
             type="button"
@@ -371,7 +516,7 @@ function Planner({ user }: PlannerProps) {
           )}
         </div>
 
-        <section className="booking-dock" aria-label="Buchungsauswahl">
+        <section className={`booking-dock${readOnly ? " readonly" : ""}`} aria-label="Buchungsauswahl">
           <div className="booking-dock-heading">
             <span>Buchung</span>
             <small>Tag auswählen</small>
@@ -414,6 +559,7 @@ function Planner({ user }: PlannerProps) {
               onToggle={toggleBooking}
               onSelectDay={setSelectedDay}
               onChangeMonth={(nextMonth) => update("month", nextMonth)}
+              readOnly={readOnly}
             />
           ))}
         </section>
@@ -436,9 +582,24 @@ function Planner({ user }: PlannerProps) {
         <DayActionSheet
           dayKey={selectedDay}
           plan={plan}
+          shared={!selectedCalendar?.personal}
+          readOnly={readOnly}
+          changes={changes.filter((change) => change.changedDates.includes(selectedDay))}
           onBook={(type) => bookDay(selectedDay, type)}
           onSaveNote={(note) => saveDayNote(selectedDay, note)}
           onClose={() => setSelectedDay(null)}
+        />
+      )}
+      {calendarManagerOpen && selectedCalendar && (
+        <CalendarManager
+          calendar={selectedCalendar}
+          invitations={invitations}
+          newCalendarName={newCalendarName}
+          onNewCalendarNameChange={setNewCalendarName}
+          onCreateCalendar={() => void createCalendar()}
+          onAcceptInvitation={(id) => void acceptInvitation(id)}
+          onClose={() => setCalendarManagerOpen(false)}
+          onChanged={() => void loadCalendars(selectedCalendarId ?? undefined)}
         />
       )}
     </AppShell>
@@ -475,7 +636,8 @@ function Month({
   plan,
   onToggle,
   onSelectDay,
-  onChangeMonth
+  onChangeMonth,
+  readOnly
 }: {
   year: number;
   month: number;
@@ -483,6 +645,7 @@ function Month({
   onToggle: (key: string) => void;
   onSelectDay: (key: string) => void;
   onChangeMonth: (month: number) => void;
+  readOnly: boolean;
 }) {
   const firstDay = (new Date(year, month, 1).getDay() + 6) % 7;
   const totalDays = new Date(year, month + 1, 0).getDate();
@@ -531,6 +694,7 @@ function Month({
               plan={plan}
               onToggle={onToggle}
               onSelect={() => onSelectDay(dateKey(year, month, day))}
+              readOnly={readOnly}
             />
           ))}
         </div>
@@ -570,7 +734,8 @@ function Day({
   day,
   plan,
   onToggle,
-  onSelect
+  onSelect,
+  readOnly
 }: {
   year: number;
   month: number;
@@ -578,6 +743,7 @@ function Day({
   plan: PlanState;
   onToggle: (key: string) => void;
   onSelect: () => void;
+  readOnly: boolean;
 }) {
   const key = dateKey(year, month, day);
   const holiday = visibleHoliday(year, month, day, plan.holidayRegion);
@@ -664,7 +830,7 @@ function Day({
           return;
         }
         if (note) onSelect();
-        else if (!blocked) onToggle(key);
+        else if (!blocked && !readOnly) onToggle(key);
       }}
       onPointerDown={startLongPress}
       onPointerUp={cancelLongPress}
@@ -692,12 +858,18 @@ function Day({
 function DayActionSheet({
   dayKey,
   plan,
+  shared,
+  readOnly,
+  changes,
   onBook,
   onSaveNote,
   onClose
 }: {
   dayKey: string;
   plan: PlanState;
+  shared: boolean;
+  readOnly: boolean;
+  changes: CalendarChange[];
   onBook: (type: BookingType | null) => void;
   onSaveNote: (note: DayNote) => void;
   onClose: () => void;
@@ -757,13 +929,13 @@ function DayActionSheet({
           {!bookable && <p>Wochenenden und Feiertage können nicht gebucht werden.</p>}
         </div>
         <div className="day-sheet-actions">
-          <button className="day-action vacation" type="button" disabled={!bookable} onClick={() => onBook("vacation")}>
+          <button className="day-action vacation" type="button" disabled={!bookable || readOnly} onClick={() => onBook("vacation")}>
             Urlaub · {dayLabel(plan.bookingDuration)}
           </button>
-          <button className="day-action overtime" type="button" disabled={!bookable} onClick={() => onBook("overtime")}>
+          <button className="day-action overtime" type="button" disabled={!bookable || readOnly} onClick={() => onBook("overtime")}>
             Überstunden · {hoursLabel(plan.dailyHours * plan.bookingDuration)}
           </button>
-          <button className="day-action remove" type="button" disabled={!booking} onClick={() => onBook(null)}>
+          <button className="day-action remove" type="button" disabled={!booking || readOnly} onClick={() => onBook(null)}>
             Eintrag entfernen
           </button>
         </div>
@@ -775,14 +947,15 @@ function DayActionSheet({
           }}
         >
           <div className="day-note-heading">
-            <strong>Private Notiz</strong>
-            <span>Nur für dich</span>
+            <strong>{shared ? "Gemeinsame Notiz" : "Private Notiz"}</strong>
+            <span>{shared ? "Kalender-Mitglieder" : "Nur für dich"}</span>
           </div>
           <label>
             <span>Titel</span>
             <input
               value={noteTitle}
               maxLength={80}
+              readOnly={readOnly}
               placeholder="z. B. Flug nach Mallorca"
               onChange={(event) => setNoteTitle(event.target.value)}
             />
@@ -793,20 +966,203 @@ function DayActionSheet({
               value={noteText}
               maxLength={2000}
               rows={4}
+              readOnly={readOnly}
               placeholder="Details, Erinnerungen oder wichtige Hinweise"
               onChange={(event) => setNoteText(event.target.value)}
             />
           </label>
-          <button className="button primary" type="submit">
+          <button className="button primary" type="submit" disabled={readOnly}>
             Notiz speichern
           </button>
           {(savedNote.title || savedNote.text) && (
-            <button className="button ghost day-note-remove" type="button" onClick={() => onSaveNote({ title: "", text: "" })}>
+            <button className="button ghost day-note-remove" type="button" disabled={readOnly} onClick={() => onSaveNote({ title: "", text: "" })}>
               Notiz entfernen
             </button>
           )}
         </form>
+        {shared && changes.length > 0 && (
+          <section className="day-change-history" aria-label="Änderungsverlauf">
+            <strong>Änderungsverlauf</strong>
+            {changes.map((change) => (
+              <p key={change.id}>
+                {change.actorName} · {new Date(change.createdAt).toLocaleString("de-DE", {
+                  dateStyle: "short",
+                  timeStyle: "short"
+                })}
+              </p>
+            ))}
+          </section>
+        )}
         <p className="day-sheet-note">Die Dauer kannst du oben im Buchungsmenü auf 1 Tag oder ½ Tag ändern.</p>
+      </section>
+    </dialog>
+  );
+}
+
+function CalendarManager({
+  calendar,
+  invitations,
+  newCalendarName,
+  onNewCalendarNameChange,
+  onCreateCalendar,
+  onAcceptInvitation,
+  onClose,
+  onChanged
+}: {
+  calendar: CalendarSummary;
+  invitations: CalendarInvitation[];
+  newCalendarName: string;
+  onNewCalendarNameChange: (name: string) => void;
+  onCreateCalendar: () => void;
+  onAcceptInvitation: (id: string) => void;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [members, setMembers] = useState<CalendarMember[]>([]);
+  const [pending, setPending] = useState<Array<{ id: string; email: string; role: string; expiresAt: string }>>([]);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<"editor" | "viewer">("editor");
+  const [error, setError] = useState("");
+
+  async function loadMembers() {
+    const response = await authClient.authenticatedFetch(`/api/calendars/${calendar.id}/members`);
+    const result = await response.json() as {
+      members?: CalendarMember[];
+      invitations?: typeof pending;
+      error?: string;
+    };
+    if (!response.ok || !result.members) {
+      setError(result.error ?? "Mitglieder konnten nicht geladen werden.");
+      return;
+    }
+    setMembers(result.members);
+    setPending(result.invitations ?? []);
+  }
+
+  useEffect(() => {
+    dialogRef.current?.showModal();
+    void loadMembers();
+  }, [calendar.id]);
+
+  async function invite() {
+    setError("");
+    const response = await authClient.authenticatedFetch(`/api/calendars/${calendar.id}/invitations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, role })
+    });
+    const result = await response.json() as { error?: string };
+    if (!response.ok) {
+      setError(result.error ?? "Einladung konnte nicht erstellt werden.");
+      return;
+    }
+    setEmail("");
+    await loadMembers();
+    onChanged();
+  }
+
+  async function revoke(invitationId: string) {
+    setError("");
+    const response = await authClient.authenticatedFetch(
+      `/api/calendars/${calendar.id}/invitations/${invitationId}`,
+      { method: "DELETE" }
+    );
+    if (!response.ok) {
+      const result = await response.json() as { error?: string };
+      setError(result.error ?? "Einladung konnte nicht widerrufen werden.");
+      return;
+    }
+    await loadMembers();
+  }
+
+  return (
+    <dialog ref={dialogRef} className="manager-dialog" onCancel={(event) => {
+      event.preventDefault();
+      onClose();
+    }}>
+      <section className="manager-panel">
+        <button className="day-sheet-close" type="button" aria-label="Dialog schließen" onClick={onClose}>×</button>
+        <p className="eyebrow">Kalender</p>
+        <h2>Erstellen & teilen</h2>
+
+        <section className="manager-section">
+          <h3>Neuen Kalender erstellen</h3>
+          <div className="manager-form-row">
+            <input
+              aria-label="Name des neuen Kalenders"
+              maxLength={80}
+              value={newCalendarName}
+              placeholder="z. B. Familie"
+              onChange={(event) => onNewCalendarNameChange(event.target.value)}
+            />
+            <button className="button primary" type="button" disabled={!newCalendarName.trim()} onClick={onCreateCalendar}>
+              Erstellen
+            </button>
+          </div>
+        </section>
+
+        {invitations.length > 0 && (
+          <section className="manager-section">
+            <h3>Einladungen an dich</h3>
+            <div className="member-list">
+              {invitations.map((invitation) => (
+                <div className="member-row" key={invitation.id}>
+                  <span><strong>{invitation.calendarName}</strong><small>von {invitation.inviterName} · {invitation.role === "editor" ? "Bearbeiten" : "Ansehen"}</small></span>
+                  <button className="button secondary" type="button" onClick={() => onAcceptInvitation(invitation.id)}>Annehmen</button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section className="manager-section">
+          <h3>Aktiver Kalender: {calendar.name}</h3>
+          <div className="member-list">
+            {members.map((member) => (
+              <div className="member-row" key={member.id}>
+                <span><strong>{member.name}</strong><small>{member.email}</small></span>
+                <span className="role-label">{member.role === "owner" ? "Eigentümer" : member.role === "editor" ? "Bearbeiten" : "Ansehen"}</span>
+              </div>
+            ))}
+          </div>
+          {calendar.role === "owner" && !calendar.personal && (
+            <>
+              <form className="invite-form" onSubmit={(event) => {
+                event.preventDefault();
+                void invite();
+              }}>
+                <label>
+                  <span>Person per E-Mail einladen</span>
+                  <input type="email" required value={email} placeholder="name@example.de" onChange={(event) => setEmail(event.target.value)} />
+                </label>
+                <label>
+                  <span>Berechtigung</span>
+                  <select value={role} onChange={(event) => setRole(event.target.value as "editor" | "viewer")}>
+                    <option value="editor">Bearbeiten</option>
+                    <option value="viewer">Nur ansehen</option>
+                  </select>
+                </label>
+                <button className="button primary" type="submit">Einladen</button>
+              </form>
+              {pending.length > 0 && (
+                <div className="pending-invitations">
+                  <strong>Offene Einladungen</strong>
+                  {pending.map((invitation) => (
+                    <div className="member-row" key={invitation.id}>
+                      <span><strong>{invitation.email}</strong><small>läuft am {new Date(invitation.expiresAt).toLocaleDateString("de-DE")} ab</small></span>
+                      <button className="button ghost" type="button" onClick={() => void revoke(invitation.id)}>Widerrufen</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+          {calendar.personal && <p className="manager-hint">Erstelle zuerst einen gemeinsamen Kalender. Dein privater Kalender kann nicht geteilt werden.</p>}
+          {calendar.role !== "owner" && !calendar.personal && <p className="manager-hint">Nur die Eigentümerperson kann neue Mitglieder einladen.</p>}
+        </section>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <p className="manager-hint">Alle Buchungen, Kontostände und Notizen eines gemeinsamen Kalenders sind für dessen Mitglieder sichtbar. Dein persönlicher Kalender bleibt getrennt.</p>
       </section>
     </dialog>
   );

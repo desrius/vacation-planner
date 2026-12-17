@@ -62,6 +62,7 @@ export type DayNote = {
   title: string;
   text: string;
 };
+export type CalendarRole = "owner" | "editor" | "viewer";
 
 export type VacationPlanState = {
   vacationTotal: number;
@@ -95,4 +96,94 @@ export const vacationPlan = sqliteTable(
   ]
 );
 
-export const schema = { user, session, account, verification, vacationPlan };
+export const calendar = sqliteTable("calendar", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  ownerId: text("owner_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  personal: integer("personal", { mode: "boolean" }).notNull().default(false),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull()
+});
+
+export const calendarMember = sqliteTable(
+  "calendar_member",
+  {
+    calendarId: text("calendar_id")
+      .notNull()
+      .references(() => calendar.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    role: text("role").$type<CalendarRole>().notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull()
+  },
+  (table) => [
+    primaryKey({ columns: [table.calendarId, table.userId] }),
+    uniqueIndex("calendar_member_calendar_user").on(table.calendarId, table.userId)
+  ]
+);
+
+export const calendarInvitation = sqliteTable("calendar_invitation", {
+  id: text("id").primaryKey(),
+  calendarId: text("calendar_id")
+    .notNull()
+    .references(() => calendar.id, { onDelete: "cascade" }),
+  invitedByUserId: text("invited_by_user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  role: text("role").$type<Exclude<CalendarRole, "owner">>().notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  acceptedAt: integer("accepted_at", { mode: "timestamp_ms" }),
+  revokedAt: integer("revoked_at", { mode: "timestamp_ms" })
+});
+
+export const calendarYear = sqliteTable(
+  "calendar_year",
+  {
+    calendarId: text("calendar_id")
+      .notNull()
+      .references(() => calendar.id, { onDelete: "cascade" }),
+    year: integer("year").notNull(),
+    state: text("state", { mode: "json" }).$type<VacationPlanState>().notNull(),
+    revision: integer("revision").notNull().default(0),
+    updatedByUserId: text("updated_by_user_id")
+      .notNull()
+      .references(() => user.id),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull()
+  },
+  (table) => [
+    primaryKey({ columns: [table.calendarId, table.year] }),
+    uniqueIndex("calendar_year_calendar_year").on(table.calendarId, table.year)
+  ]
+);
+
+export const calendarAudit = sqliteTable("calendar_audit", {
+  id: text("id").primaryKey(),
+  calendarId: text("calendar_id")
+    .notNull()
+    .references(() => calendar.id, { onDelete: "cascade" }),
+  year: integer("year").notNull(),
+  actorUserId: text("actor_user_id")
+    .notNull()
+    .references(() => user.id),
+  revision: integer("revision").notNull(),
+  changedDates: text("changed_dates", { mode: "json" }).$type<string[]>().notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull()
+});
+
+export const schema = {
+  user,
+  session,
+  account,
+  verification,
+  vacationPlan,
+  calendar,
+  calendarMember,
+  calendarInvitation,
+  calendarYear,
+  calendarAudit
+};

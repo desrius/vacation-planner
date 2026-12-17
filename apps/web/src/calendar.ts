@@ -28,6 +28,35 @@ export type DayNote = {
 };
 export type Region = "nrw" | "nds" | "both";
 export type CalendarView = "year-list" | "all-months" | "single-month";
+export type CalendarRole = "owner" | "editor" | "viewer";
+export type CalendarSummary = {
+  id: string;
+  name: string;
+  ownerId: string;
+  personal: boolean;
+  role: CalendarRole;
+};
+export type CalendarInvitation = {
+  id: string;
+  role: "editor" | "viewer";
+  calendarName: string;
+  inviterName: string;
+  expiresAt: string;
+};
+export type CalendarMember = {
+  id: string;
+  name: string;
+  email: string;
+  role: CalendarRole;
+};
+export type CalendarChange = {
+  id: string;
+  revision: number;
+  changedDates: string[];
+  actorId: string;
+  actorName: string;
+  createdAt: string;
+};
 
 export type PlanState = {
   vacationTotal: number;
