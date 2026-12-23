@@ -7,7 +7,8 @@ Reisen oder andere Gruppen erstellen. Ein gemeinsamer Kalender hat explizite Mit
 serverseitig wie eine eigene kleine Datenmandantengrenze behandelt.
 
 Die gesamte Planung eines gemeinsamen Kalenders wird geteilt: Buchungen, Notizen, Jahrseinstellungen
-und Kontostände. Es gibt bewusst keine versteckte Teilfreigabe einzelner Notizen. Persönliche
+und Kontostände. Der persönliche Kostensatz für unbezahlten Urlaub ist davon ausgenommen und
+wird pro Benutzer und Jahr getrennt gespeichert. Es gibt bewusst keine versteckte Teilfreigabe einzelner Notizen. Persönliche
 Kalender können nicht geteilt werden.
 
 ## Berechtigungsmodell

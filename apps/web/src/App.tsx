@@ -6,11 +6,15 @@ import {
   dayLabel,
   defaultPlan,
   bookingDetails,
+  bookingLabel,
+  euroLabel,
   hoursLabel,
   isBookable,
   MONTH_NAMES,
   parseKey,
   shortRegionLabel,
+  summarizePlan,
+  unpaidCostCents,
   visibleHoliday,
   visibleSchoolVacation,
   WEEKDAY_NAMES,
@@ -46,6 +50,14 @@ function Planner({ user }: PlannerProps) {
   const [toast, setToast] = useState("");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dailyCostCents, setDailyCostCents] = useState<number | null>(null);
+  const [dailyCostYear, setDailyCostYear] = useState<number | null>(null);
+  const [dailyCostInput, setDailyCostInput] = useState("");
+  const [costStatus, setCostStatus] = useState<"loading" | "ready" | "saving" | "error">("loading");
+  const [costError, setCostError] = useState("");
+  const [costReload, setCostReload] = useState(0);
+  const activeYear = useRef(year);
+  activeYear.current = year;
   const loadedCalendarYear = useRef<string | null>(null);
   const activeCalendarYear = useRef<string | null>(null);
   const skipNextSave = useRef<string | null>(null);
@@ -121,6 +133,30 @@ function Planner({ user }: PlannerProps) {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    setDailyCostCents(null);
+    setDailyCostInput("");
+    setCostStatus("loading");
+    setCostError("");
+    authClient.authenticatedFetch(`/api/personal-settings/${year}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Persönliche Kosten konnten nicht geladen werden.");
+        const result = await response.json() as { unpaidDailyCostCents: number | null };
+        if (!active) return;
+        setDailyCostCents(result.unpaidDailyCostCents);
+        setDailyCostYear(year);
+        setDailyCostInput(result.unpaidDailyCostCents === null ? "" : (result.unpaidDailyCostCents / 100).toFixed(2));
+        setCostStatus("ready");
+      })
+      .catch(() => {
+        if (!active) return;
+        setCostError("Persönliche Kosten konnten nicht geladen werden.");
+        setCostStatus("error");
+      });
+    return () => { active = false; };
+  }, [year, costReload]);
+
+  useEffect(() => {
     let cancelled = false;
     if (selectedCalendarId) {
       void loadPlan().catch(() => {
@@ -173,34 +209,42 @@ function Planner({ user }: PlannerProps) {
   const selectedCalendar = calendars.find((calendar) => calendar.id === selectedCalendarId) ?? null;
   const readOnly = selectedCalendar?.role === "viewer";
 
-  const summary = useMemo(() => {
-    const entries = Object.entries(plan.bookings).filter(([key]) => {
-      const date = parseKey(key);
-      return date.getFullYear() === year && isBookable(year, date.getMonth(), date.getDate(), plan.holidayRegion);
-    });
-    const vacationUsed = entries.reduce(
-      (total, [, value]) => {
-        const booking = bookingDetails(value);
-        return total + (booking?.type === "vacation" ? booking.duration : 0);
-      },
-      0
-    );
-    const overtimeDays = entries.reduce(
-      (total, [, value]) => {
-        const booking = bookingDetails(value);
-        return total + (booking?.type === "overtime" ? booking.duration : 0);
-      },
-      0
-    );
-    const overtimeHours = overtimeDays * plan.dailyHours;
-    return {
-      vacationUsed,
-      overtimeDays,
-      overtimeHours,
-      vacationRemaining: plan.vacationTotal - vacationUsed,
-      overtimeRemaining: plan.overtimeTotal - overtimeHours
-    };
-  }, [plan, year]);
+  const summary = useMemo(() => summarizePlan(plan, year), [plan, year]);
+
+  async function saveDailyCost(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = dailyCostInput.trim().replace(",", ".");
+    if (!/^\d+(?:\.\d{1,2})?$/.test(value)) {
+      setCostError("Bitte einen Betrag mit höchstens zwei Nachkommastellen eingeben.");
+      return;
+    }
+    const [euros, decimals = ""] = value.split(".");
+    const cents = Number(euros) * 100 + Number(decimals.padEnd(2, "0"));
+    if (!Number.isSafeInteger(cents) || cents > 100000000) {
+      setCostError("Der Betrag darf höchstens 1.000.000 € betragen.");
+      return;
+    }
+    const savingYear = year;
+    setCostStatus("saving");
+    setCostError("");
+    try {
+      const response = await authClient.authenticatedFetch(`/api/personal-settings/${savingYear}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ unpaidDailyCostCents: cents })
+      });
+      if (!response.ok) throw new Error("Persönliche Kosten konnten nicht gespeichert werden.");
+      if (activeYear.current !== savingYear) return;
+      setDailyCostCents(cents);
+      setDailyCostInput((cents / 100).toFixed(2));
+      setCostStatus("ready");
+      showToast("Persönliche Kosten gespeichert");
+    } catch {
+      if (activeYear.current !== savingYear) return;
+      setCostStatus("ready");
+      setCostError("Persönliche Kosten konnten nicht gespeichert werden. Bitte erneut versuchen.");
+    }
+  }
 
   function update<K extends keyof PlanState>(key: K, value: PlanState[K]) {
     if (readOnly) return;
@@ -228,7 +272,9 @@ function Planner({ user }: PlannerProps) {
         showToast(
           current.mode === "vacation"
             ? `${dayLabel(current.bookingDuration)} Urlaub eingetragen`
-            : `Überstundenurlaub: ${hoursLabel(current.dailyHours * current.bookingDuration)} verbucht`
+            : current.mode === "overtime"
+              ? `Überstundenurlaub: ${hoursLabel(current.dailyHours * current.bookingDuration)} verbucht`
+              : `${dayLabel(current.bookingDuration)} unbezahlter Urlaub eingetragen`
         );
       }
       return { ...current, bookings };
@@ -249,7 +295,9 @@ function Planner({ user }: PlannerProps) {
         showToast(
           type === "vacation"
             ? `${dayLabel(current.bookingDuration)} Urlaub eingetragen`
-            : `Überstundenurlaub: ${hoursLabel(current.dailyHours * current.bookingDuration)} verbucht`
+            : type === "overtime"
+              ? `Überstundenurlaub: ${hoursLabel(current.dailyHours * current.bookingDuration)} verbucht`
+              : `${dayLabel(current.bookingDuration)} unbezahlter Urlaub eingetragen`
         );
       }
       return { ...current, bookings };
@@ -476,6 +524,23 @@ function Planner({ user }: PlannerProps) {
               </select>
             </label>
           </div>
+          <form className="personal-cost-settings" hidden={!settingsOpen} onSubmit={(event) => void saveDailyCost(event)}>
+            <label>
+              <span>Unbezahlter Urlaub: Kosten pro Tag (€)</span>
+              <input
+                type="text" inputMode="decimal" value={dailyCostInput}
+                disabled={costStatus !== "ready"}
+                placeholder="z. B. 150,00"
+                onChange={(event) => setDailyCostInput(event.target.value)}
+              />
+            </label>
+            <button className="button secondary" type="submit" disabled={costStatus !== "ready"}>Kosten speichern</button>
+            <p>Nur für dich sichtbar · gilt für {year} in allen deinen Kalendern.</p>
+            {costError && <p className="cost-error" role="alert">{costError}</p>}
+            {costStatus === "error" && (
+              <button className="button ghost" type="button" onClick={() => setCostReload((value) => value + 1)}>Erneut laden</button>
+            )}
+          </form>
         </section>
 
         <div className="summary compact-summary" aria-live="polite">
@@ -489,7 +554,12 @@ function Planner({ user }: PlannerProps) {
           </div>
           <div>
             <span className="summary-label">Freie Tage geplant</span>
-            <strong>{dayLabel(summary.vacationUsed + summary.overtimeDays)}</strong>
+            <strong>{dayLabel(summary.vacationUsed + summary.overtimeDays + summary.unpaidDays)}</strong>
+          </div>
+          <div>
+            <span className="summary-label">Unbezahlt · Kosten {year}</span>
+            <strong>{costStatus === "error" ? "Nicht verfügbar" : costStatus === "loading" || dailyCostYear !== year ? "…" : dailyCostCents === null ? "Nicht festgelegt" : euroLabel(unpaidCostCents(summary.unpaidDays, dailyCostCents))}</strong>
+            <small>{dayLabel(summary.unpaidDays)}</small>
           </div>
         </div>
 
@@ -528,6 +598,7 @@ function Planner({ user }: PlannerProps) {
             options={[
               ["vacation", <><span className="swatch vacation" />Urlaub</>],
               ["overtime", <><span className="swatch overtime" /><span className="overtime-long">Überstunden</span><span className="overtime-short">Ü.-Zeit</span></>],
+              ["unpaid", <><span className="swatch unpaid" /><span className="unpaid-long">Unbezahlter Urlaub</span><span className="unpaid-short">Unbezahlt</span></>],
               ["remove", "Entfernen"]
             ]}
             onChange={(value) => update("mode", value as PlanState["mode"])}
@@ -564,7 +635,7 @@ function Planner({ user }: PlannerProps) {
           ))}
         </section>
         <p className={`mobile-empty-bookings ${bookedMonths.size ? "" : "visible"}`}>
-          Noch keine Urlaubstage, Überstunden oder Notizen für {year} eingetragen.
+          Noch keine Urlaubstage, Überstunden, unbezahlter Urlaub oder Notizen für {year} eingetragen.
         </p>
       </main>
 
@@ -573,6 +644,7 @@ function Planner({ user }: PlannerProps) {
         <span className="legend">
           <span><i className="swatch vacation" />Urlaub</span>
           <span><i className="swatch overtime" />Überstunden</span>
+          <span><i className="swatch unpaid" />Unbezahlt</span>
           <span><i className="swatch holiday" />Feiertag</span>
           <span><i className="swatch school" />Schulferien</span>
         </span>
@@ -716,7 +788,7 @@ function Month({
                 <small>{bookedDate.toLocaleDateString("de-DE", { weekday: "short" })}</small>
               </span>
               <span className="minimal-booking-copy">
-                <span>{booking ? booking.type === "vacation" ? "Urlaub" : "Überstunden" : "Notiz"}</span>
+                <span>{booking ? bookingLabel(booking.type) : "Notiz"}</span>
                 {note && <small>{note.title || note.text}</small>}
               </span>
               <small>{booking ? booking.duration === 0.5 ? "½ Tag" : "1 Tag" : "Privat"}</small>
@@ -773,6 +845,10 @@ function Day({
     classNames.push("booked-overtime");
     if (booking.duration === 0.5) classNames.push("booked-half");
     statuses.push(`Überstunden · ${hoursLabel(plan.dailyHours * booking.duration)}`);
+  } else if (booking?.type === "unpaid") {
+    classNames.push("booked-unpaid");
+    if (booking.duration === 0.5) classNames.push("booked-half");
+    statuses.push(`Unbezahlter Urlaub · ${dayLabel(booking.duration)}`);
   }
   if (note) {
     classNames.push("has-note");
@@ -794,7 +870,9 @@ function Day({
   const mobileLabel = booking
     ? booking.type === "vacation"
       ? `${booking.duration === 0.5 ? "½ " : ""}Urlaub`
-      : `${booking.duration === 0.5 ? "½ " : ""}Ü.-Zeit`
+      : booking.type === "overtime"
+        ? `${booking.duration === 0.5 ? "½ " : ""}Ü.-Zeit`
+        : `${booking.duration === 0.5 ? "½ " : ""}Unbezahlt`
     : holiday
       ? "Feiert."
       : schoolVacation
@@ -898,7 +976,7 @@ function DayActionSheet({
       ? schoolVacation.names.map((name) => `${name} (${shortRegionLabel(schoolVacation.regions)})`).join(", ")
       : null,
     booking
-      ? `${booking.type === "vacation" ? "Urlaub" : "Überstunden"} · ${dayLabel(booking.duration)}`
+      ? `${bookingLabel(booking.type)} · ${dayLabel(booking.duration)}`
       : null
   ].filter((detail): detail is string => Boolean(detail));
 
@@ -934,6 +1012,9 @@ function DayActionSheet({
           </button>
           <button className="day-action overtime" type="button" disabled={!bookable || readOnly} onClick={() => onBook("overtime")}>
             Überstunden · {hoursLabel(plan.dailyHours * plan.bookingDuration)}
+          </button>
+          <button className="day-action unpaid" type="button" disabled={!bookable || readOnly} onClick={() => onBook("unpaid")}>
+            Unbezahlter Urlaub · {dayLabel(plan.bookingDuration)}
           </button>
           <button className="day-action remove" type="button" disabled={!booking || readOnly} onClick={() => onBook(null)}>
             Eintrag entfernen

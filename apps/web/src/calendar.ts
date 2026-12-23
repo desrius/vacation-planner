@@ -15,7 +15,7 @@ export const MONTH_NAMES = [
 ];
 export const WEEKDAY_NAMES = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
-export type BookingType = "vacation" | "overtime";
+export type BookingType = "vacation" | "overtime" | "unpaid";
 export type BookingDuration = 0.5 | 1;
 export type Booking = {
   type: BookingType;
@@ -225,6 +225,25 @@ export function isBookable(year: number, month: number, day: number, region: Reg
   return weekday !== 0 && weekday !== 6 && !visibleHoliday(year, month, day, region);
 }
 
+export function summarizePlan(plan: PlanState, year: number) {
+  const days = { vacation: 0, overtime: 0, unpaid: 0 };
+  for (const [key, value] of Object.entries(plan.bookings)) {
+    const date = parseKey(key);
+    if (date.getFullYear() !== year || !isBookable(year, date.getMonth(), date.getDate(), plan.holidayRegion)) continue;
+    const booking = bookingDetails(value);
+    if (booking) days[booking.type] += booking.duration;
+  }
+  const overtimeHours = days.overtime * plan.dailyHours;
+  return {
+    vacationUsed: days.vacation,
+    overtimeDays: days.overtime,
+    unpaidDays: days.unpaid,
+    overtimeHours,
+    vacationRemaining: plan.vacationTotal - days.vacation,
+    overtimeRemaining: plan.overtimeTotal - overtimeHours
+  };
+}
+
 export function formatNumber(value: number) {
   return Number.isInteger(value) ? String(value) : value.toFixed(1).replace(".", ",");
 }
@@ -235,6 +254,18 @@ export function dayLabel(value: number) {
 
 export function hoursLabel(value: number) {
   return `${formatNumber(value)} Std.`;
+}
+
+export function bookingLabel(type: BookingType) {
+  return type === "vacation" ? "Urlaub" : type === "overtime" ? "Überstunden" : "Unbezahlter Urlaub";
+}
+
+export function unpaidCostCents(days: number, dailyCostCents: number) {
+  return Math.round(days * dailyCostCents);
+}
+
+export function euroLabel(cents: number) {
+  return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(cents / 100);
 }
 
 export function shortRegionLabel(regions: string[]) {

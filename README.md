@@ -1,7 +1,13 @@
 # Urlaubsplaner
 
 Persönlicher Urlaubsplaner für 2027 bis 2030. Die Anwendung speichert ganze und halbe Urlaubstage
-sowie Überstunden pro Benutzer und Kalenderjahr in Cloudflare D1.
+sowie Überstunden und unbezahlten Urlaub pro Kalenderjahr in Cloudflare D1.
+
+Unbezahlter Urlaub wird unabhängig vom Urlaubsguthaben gebucht. Unter **Einstellungen** kann
+ein persönlicher Euro-Betrag pro vollem Tag für das ausgewählte Jahr gespeichert werden. Die
+Jahresübersicht zeigt die Kosten der gebuchten unbezahlten Tage im aktiven Kalender; halbe Tage
+zählen zum halben Satz. Der Satz gilt für alle Kalender dieses Jahres und bleibt auch bei
+gemeinsamen Kalendern privat. Gebuchte Tage selbst sind für Kalender-Mitglieder sichtbar.
 
 ## Stack
 
@@ -69,8 +75,11 @@ Prüfungen:
 
 ```bash
 pnpm typecheck
+pnpm test
 pnpm build
 ```
+
+Die Tests benötigen Node.js 26 (TypeScript-Type-Stripping und SQLite).
 
 ## Cloudflare kostenlos einrichten
 
@@ -95,8 +104,8 @@ pnpm build
    pnpm db:migrate:remote
    ```
 
-   Die neue Migration `0001_platform_user_id.sql` muss vor dem ersten Login über den zentralen
-   Dienst angewendet werden.
+   Alle Migrationen, einschließlich `0003_personal_year_settings.sql`, müssen vor dem Deploy
+   angewendet werden.
 
 4. Den Worker einmalig lokal deployen oder in Cloudflare Workers Builds mit dem
    GitHub-Repository verbinden:

@@ -112,7 +112,11 @@ main { max-width: 1240px; margin: 0 auto; padding: 22px 32px 48px; }
 .settings-toggle > span:last-child { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--green-soft); color: var(--green-dark); font-size: 1.25rem; font-weight: 700; }
 .settings-panel .input-grid { padding: 0 20px 20px; }
 .settings-panel .input-grid[hidden] { display: none; }
-.settings-panel.readonly .input-grid, .booking-dock.readonly { opacity: .62; pointer-events: none; }
+.settings-panel.readonly .input-grid label:not(:first-child), .booking-dock.readonly { opacity: .62; pointer-events: none; }
+.personal-cost-settings { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px 14px; padding: 0 20px 20px; }
+.personal-cost-settings[hidden] { display: none; }
+.personal-cost-settings p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: .76rem; }
+.personal-cost-settings .cost-error { color: var(--red); }
 .input-grid { display: grid; grid-template-columns: repeat(3, minmax(150px, 1fr)); gap: 14px; }
 label > span:first-child, .summary-label { display: block; margin-bottom: 7px; color: var(--muted); font-size: .76rem; font-weight: 600; }
 input, select, textarea { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); padding: 9px 11px; }
@@ -122,7 +126,7 @@ textarea { display: block; min-height: 104px; resize: vertical; line-height: 1.4
 .input-unit input { padding-right: 48px; }
 .input-unit > span { position: absolute; top: 12px; right: 12px; color: var(--muted); pointer-events: none; }
 
-.summary { display: grid; grid-template-columns: repeat(3, 1fr); overflow: hidden; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 16px; background: var(--surface); }
+.summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: hidden; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 16px; background: var(--surface); }
 .compact-summary { margin: 12px 0 0; box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 7%, transparent); }
 .calendar-picker-panel {
   display: grid;
@@ -144,6 +148,7 @@ textarea { display: block; min-height: 104px; resize: vertical; line-height: 1.4
 .summary > div::before { position: absolute; top: 0; left: 20px; width: 32px; height: 3px; background: var(--green); content: ""; }
 .summary > div:nth-child(2)::before { background: var(--orange); }
 .summary > div:nth-child(3)::before { background: var(--yellow); }
+.summary > div:nth-child(4)::before { background: var(--blue); }
 .summary > div + div { border-left: 1px solid var(--line); }
 .summary strong { display: block; font-family: inherit; font-size: 1.35rem; font-weight: 780; letter-spacing: -.025em; }
 .summary strong.overdrawn { color: var(--red); }
@@ -178,9 +183,10 @@ textarea { display: block; min-height: 104px; resize: vertical; line-height: 1.4
 .swatch { display: inline-block; width: 11px; height: 11px; margin-right: 7px; border-radius: 2px; vertical-align: -1px; }
 .swatch.vacation { background: var(--green); }
 .swatch.overtime { background: var(--orange); }
+.swatch.unpaid { background: var(--blue); }
 .swatch.holiday { background: var(--yellow); }
 .swatch.school { background: var(--school); }
-.overtime-short { display: none; }
+.overtime-short, .unpaid-short { display: none; }
 .month-picker-wrap { display: flex; align-items: center; gap: 6px; }
 .month-picker-wrap select { min-width: 150px; min-height: 42px; }
 
@@ -216,10 +222,11 @@ textarea { display: block; min-height: 104px; resize: vertical; line-height: 1.4
 .day.empty { background: var(--surface-soft); }
 .day.weekend { background: var(--surface-muted); color: var(--text-subtle); }
 .day.holiday { background: var(--yellow-soft); }
-.day.school-vacation:not(.holiday):not(.weekend):not(.booked-vacation):not(.booked-overtime) { background: var(--school-soft); }
+.day.school-vacation:not(.holiday):not(.weekend):not(.booked-vacation):not(.booked-overtime):not(.booked-unpaid) { background: var(--school-soft); }
 .day.school-vacation::after { position: absolute; top: 0; right: 0; left: 0; height: 3px; background: var(--school); content: ""; }
 .day.booked-vacation { background: color-mix(in srgb, var(--green-soft) 86%, white); box-shadow: inset 0 0 0 2px var(--green); }
 .day.booked-overtime { background: color-mix(in srgb, var(--orange-soft) 82%, white); box-shadow: inset 0 0 0 2px var(--orange); }
+.day.booked-unpaid { background: var(--blue-soft); box-shadow: inset 0 0 0 2px var(--blue); }
 .day.booked-half::before { position: absolute; inset: 0 0 0 50%; background: var(--half-day-overlay); content: ""; pointer-events: none; }
 .day[aria-disabled="true"] { cursor: default; opacity: 1; }
 .day-number { display: block; font-size: .86rem; font-weight: 700; }
@@ -281,6 +288,7 @@ footer { display: flex; justify-content: space-between; gap: 18px; max-width: 12
 .day-action { min-height: 48px; border: 1px solid transparent; border-radius: 10px; font-weight: 750; }
 .day-action.vacation { background: var(--green-soft); color: var(--green-dark); }
 .day-action.overtime { background: var(--orange-soft); color: var(--orange-deep); }
+.day-action.unpaid { background: var(--blue-soft); color: var(--blue); }
 .day-action.remove { border-color: var(--line); background: var(--surface); color: var(--red); }
 .day-action:disabled { cursor: not-allowed; opacity: .45; }
 .day-note-form { display: grid; gap: 11px; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 18px; }
@@ -377,25 +385,28 @@ footer { display: flex; justify-content: space-between; gap: 18px; max-width: 12
   .account-menu summary { min-height: 38px; padding-right: 8px; }
   .account-avatar { width: 30px; height: 30px; }
   .account-popover { position: fixed; top: 62px; right: 12px; }
-  main { padding-top: 14px; padding-bottom: 118px; }
+  main { padding-top: 14px; padding-bottom: 145px; }
   .control-panel { padding: 14px; }
   .settings-panel { padding: 0; }
   .settings-panel .input-grid { padding: 4px 14px 14px; }
+  .personal-cost-settings { padding: 0 14px 14px; }
   .button.secondary { font-size: .8rem; }
   .input-grid, .calendar.all-months { grid-template-columns: 1fr; }
   .calendar-picker-panel { grid-template-columns: 1fr; padding: 12px; }
   .calendar-picker-panel .button { width: 100%; justify-content: center; }
   .calendar-access { grid-column: auto; }
-  .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .summary > div { padding: 9px 8px 10px; }
   .summary > div::before { left: 8px; width: 24px; }
   .summary > div + div { border-left: 1px solid var(--line); }
   .summary-label { min-height: 2.2em; margin-bottom: 2px; font-size: .62rem; line-height: 1.1; }
-  .summary strong { font-size: 1rem; white-space: nowrap; }
+  .summary > div:nth-child(3) { border-left: 0; }
+  .summary > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .summary strong { font-size: 1rem; overflow-wrap: anywhere; }
   .compact-summary { position: sticky; z-index: 7; top: 6px; margin-top: 8px; }
   .toolbar, .segmented-control { width: 100%; }
   .segmented-control button { flex: 1; padding-inline: 7px; }
-  .booking-dock { position: fixed; top: auto; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); left: 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; border-radius: 18px; padding: 6px; }
+  .booking-dock { position: fixed; top: auto; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); left: 12px; display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; border-radius: 18px; padding: 6px; }
   .booking-dock-heading { display: none; }
   .booking-mode { margin: 0; }
   .booking-dock .segmented-control { min-height: 42px; }
@@ -404,7 +415,9 @@ footer { display: flex; justify-content: space-between; gap: 18px; max-width: 12
   .booking-dock .booking-mode .swatch { display: none; }
   .booking-dock .overtime-long { display: none; }
   .booking-dock .overtime-short { display: inline; }
-  .booking-dock .duration-mode { width: auto; }
+  .booking-dock .unpaid-long { display: none; }
+  .booking-dock .unpaid-short { display: inline; }
+  .booking-dock .duration-mode { width: 100%; }
   .booking-dock .duration-mode button { min-width: 45px; }
   .booking-dock .booking-mode button.active { background: var(--green-dark); box-shadow: none; color: var(--on-accent); }
   .booking-dock .duration-mode button.active { background: var(--surface); box-shadow: 0 2px 8px var(--shadow); }
@@ -428,6 +441,7 @@ footer { display: flex; justify-content: space-between; gap: 18px; max-width: 12
   .minimal-booking:first-child { border-top: 0; }
   .minimal-booking.vacation { box-shadow: inset 4px 0 0 var(--green); }
   .minimal-booking.overtime { box-shadow: inset 4px 0 0 var(--orange); }
+  .minimal-booking.unpaid { box-shadow: inset 4px 0 0 var(--blue); }
   .minimal-booking.note { box-shadow: inset 4px 0 0 var(--blue); }
   .minimal-booking-date { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 5px; }
   .minimal-booking-date strong { font-family: Georgia, serif; font-size: 1.35rem; }

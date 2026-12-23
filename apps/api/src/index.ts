@@ -4,6 +4,7 @@ import {
   calendarInvitation,
   calendarMember,
   calendarYear,
+  personalYearSettings,
   schema,
   user as plannerUser,
   type CalendarRole,
@@ -121,7 +122,7 @@ function validPlan(value: unknown, year: number): value is VacationPlanState {
   const plan = value as Record<string, unknown>;
   const regions = ["nrw", "nds", "both"];
   const views = ["year-list", "all-months", "single-month"];
-  const modes = ["vacation", "overtime", "remove"];
+  const modes = ["vacation", "overtime", "unpaid", "remove"];
   const bookingDurationValid = plan.bookingDuration === 0.5 || plan.bookingDuration === 1;
 
   if (
@@ -161,10 +162,11 @@ function validPlan(value: unknown, year: number): value is VacationPlanState {
       const validBooking =
         booking === "vacation" ||
         booking === "overtime" ||
+        booking === "unpaid" ||
         (booking !== null &&
           typeof booking === "object" &&
           !Array.isArray(booking) &&
-          (Reflect.get(booking, "type") === "vacation" || Reflect.get(booking, "type") === "overtime") &&
+          ["vacation", "overtime", "unpaid"].includes(Reflect.get(booking, "type")) &&
           (Reflect.get(booking, "duration") === 0.5 || Reflect.get(booking, "duration") === 1));
       return validDate(date) && validBooking;
     }
@@ -439,6 +441,37 @@ app.post("/api/invitations/:invitationId/accept", async (c) => {
     db.update(calendarInvitation).set({ acceptedAt: now }).where(eq(calendarInvitation.id, invitation.id))
   ]);
   return c.json({ calendarId: invitation.calendarId });
+});
+
+app.get("/api/personal-settings/:year", async (c) => {
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: "Nicht angemeldet" }, 401);
+  const year = Number(c.req.param("year"));
+  if (!YEARS.includes(year)) return c.json({ error: "Ungültiges Kalenderjahr" }, 400);
+  const db = drizzle(c.env.DB, { schema });
+  const [settings] = await db.select().from(personalYearSettings)
+    .where(and(eq(personalYearSettings.userId, user.id), eq(personalYearSettings.year, year)))
+    .limit(1);
+  return c.json({ unpaidDailyCostCents: settings?.unpaidDailyCostCents ?? null });
+});
+
+app.put("/api/personal-settings/:year", async (c) => {
+  const user = await requireUser(c);
+  if (!user) return c.json({ error: "Nicht angemeldet" }, 401);
+  const year = Number(c.req.param("year"));
+  if (!YEARS.includes(year)) return c.json({ error: "Ungültiges Kalenderjahr" }, 400);
+  const body = await c.req.json().catch(() => null) as { unpaidDailyCostCents?: unknown } | null;
+  const cents = body?.unpaidDailyCostCents;
+  if (typeof cents !== "number" || !Number.isSafeInteger(cents) || cents < 0 || cents > 100000000) {
+    return c.json({ error: "Ungültige Kosten pro Tag" }, 422);
+  }
+  const db = drizzle(c.env.DB, { schema });
+  await db.insert(personalYearSettings).values({ userId: user.id, year, unpaidDailyCostCents: cents })
+    .onConflictDoUpdate({
+      target: [personalYearSettings.userId, personalYearSettings.year],
+      set: { unpaidDailyCostCents: cents }
+    });
+  return c.json({ unpaidDailyCostCents: cents });
 });
 
 app.get("/api/calendars/:calendarId/years/:year", async (c) => {

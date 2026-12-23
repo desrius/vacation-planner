@@ -51,7 +51,7 @@ export const verification = sqliteTable("verification", {
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull()
 });
 
-export type BookingType = "vacation" | "overtime";
+export type BookingType = "vacation" | "overtime" | "unpaid";
 export type BookingDuration = 0.5 | 1;
 export type Booking = {
   type: BookingType;
@@ -94,6 +94,18 @@ export const vacationPlan = sqliteTable(
     primaryKey({ columns: [table.userId, table.year] }),
     uniqueIndex("vacation_plan_user_year").on(table.userId, table.year)
   ]
+);
+
+export const personalYearSettings = sqliteTable(
+  "personal_year_settings",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    year: integer("year").notNull(),
+    unpaidDailyCostCents: integer("unpaid_daily_cost_cents").notNull()
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.year] })]
 );
 
 export const calendar = sqliteTable("calendar", {
@@ -181,6 +193,7 @@ export const schema = {
   account,
   verification,
   vacationPlan,
+  personalYearSettings,
   calendar,
   calendarMember,
   calendarInvitation,

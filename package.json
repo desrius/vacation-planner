@@ -7,6 +7,7 @@
     "dev:web": "pnpm --filter @vacation-planner/web dev",
     "dev:api": "pnpm exec wrangler dev --local",
     "typecheck": "pnpm -r typecheck",
+    "test": "node --experimental-sqlite --experimental-strip-types --test apps/api/test/*.test.mjs apps/web/test/*.test.mjs",
     "db:generate": "pnpm exec drizzle-kit generate",
     "db:migrate": "pnpm exec wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "pnpm exec wrangler d1 migrations apply DB --remote",
