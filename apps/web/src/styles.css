@@ -538,7 +538,7 @@ footer { display: flex; justify-content: space-between; gap: 18px; max-width: 12
   .desktop-hint { display: none; }
   .mobile-hint { display: inline; }
   .mobile-hint::before { margin-right: 6px; color: var(--green); content: "✦"; }
-  footer { align-items: flex-start; flex-direction: column; }
+  footer { align-items: flex-start; flex-direction: column; padding-bottom: calc(145px + env(safe-area-inset-bottom)); }
   .legend { flex-wrap: wrap; gap: 9px 14px; }
   .toast { right: 18px; bottom: 116px; left: 18px; max-width: none; text-align: center; }
   .auth-shell { display: flex; flex-direction: column; width: 100%; max-width: 100%; min-height: 100vh; padding: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); gap: 12px; }
